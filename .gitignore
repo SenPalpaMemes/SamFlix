@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+
+# The signing key comes from a repository secret, never the repository
+*.jks

@@ -1,0 +1,369 @@
+#!/bin/bash
+# Drives the app on an Android TV emulator against mock_plex.py: presses remote keys,
+# takes screenshots and prints the app's log. Run by the "Emulator test" workflow.
+APK="$1"; OUT=shots; mkdir -p $OUT
+MAIN="plexflix.app/.ui.MainActivity"
+key() { for k in "$@"; do adb shell input keyevent "KEYCODE_$k"; sleep 1; done; }
+top() { adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity"; }
+# Press BACK until the named screen is in front (at most 4 times).
+back_until() { for i in 1 2 3 4; do t=$(top); echo "$t" | grep -q "$1" && return; echo "$t" | grep -q tv.plexflix || return; key BACK; sleep 1; done; }
+shot() {
+  adb exec-out screencap -p > "$OUT/$1.png"
+  ffmpeg -loglevel error -y -i "$OUT/$1.png" -vf scale=640:-1 -q:v 7 "$OUT/$1.jpg" && echo "::SHOT::$1::$(base64 -w0 "$OUT/$1.jpg")"
+  echo "TOP[$1]: $(top)"
+}
+# Each log section also keeps any crash, "not responding" or StrictMode report (slow work
+# on the main thread, leaks) for the summary at the end.
+logs() {
+  echo "===== LOG $1"
+  adb logcat -d > /tmp/section.log
+  grep -E " SamFlix|AndroidRuntime|FATAL" /tmp/section.log | tail -n ${2:-40}
+  # Only this app's crashes (the system TV app on some images crashes on its own).
+  grep -E "FATAL EXCEPTION|ANR in tv.plexflix" -A14 /tmp/section.log | grep -B2 -A12 "Process: tv.plexflix\|ANR in tv.plexflix" | sed "s/^/[$1] /" >> /tmp/crashes.log
+  grep -E " StrictMode: " /tmp/section.log | sed -E 's/^.* StrictMode: //' >> /tmp/strict-raw.log
+  # The test build's watchdog: where the main thread was when it stalled for over 2 s.
+  grep -A30 "Watchdog: main thread" /tmp/section.log | grep " SamFlix" | sed "s/^/[$1] STALL /" >> /tmp/crashes.log
+  adb logcat -c
+}
+: > /tmp/crashes.log; : > /tmp/strict-raw.log
+# The token "no-livetv" is a user without tuner access: no Live TV tab (the tab order
+# the steps below rely on). The Live TV steps at the end use a user with access.
+launch() { adb shell am start -n tv.plexflix.app/.ui.MainActivity --es demoServer http://10.0.2.2:8099 --es demoToken no-livetv --ez demoCache true "$@"; }
+# Starts the app afresh. Google TV's launcher can put a promotion up over everything:
+# if it has, dismiss it and start again.
+fresh() {
+  adb shell am force-stop tv.plexflix.app; launch "$@"; sleep 12
+  if top | grep -q -E "tvlauncher|leanbacklauncher"; then key BACK; sleep 2; adb shell am force-stop tv.plexflix.app; launch "$@"; sleep 12; fi
+}
+
+adb install -r "$APK"
+adb logcat -c
+launch --ei demoSubtitleFont 1   # subtitles in OpenDyslexic from here on
+sleep 14; shot 01-home
+sleep 5;  shot 02-home-trailer
+# OK while the trailer is playing starts the title itself
+key DPAD_CENTER; sleep 5; shot 03-show-page-from-continue-watching
+key DPAD_DOWN; sleep 1; shot 03b-episode-download-buttons
+key DPAD_UP DPAD_UP; sleep 1; key DPAD_RIGHT; sleep 3; shot 03c-season-2-on-highlight
+back_until $MAIN; sleep 1
+# details (film with an edition), download it, then direct play
+key DPAD_DOWN DPAD_CENTER; sleep 4; shot 04-details
+key DPAD_RIGHT DPAD_RIGHT DPAD_CENTER; sleep 4; shot 05-download-started
+key DPAD_LEFT DPAD_LEFT DPAD_CENTER; sleep 12; shot 06-player
+# Checked first, while the short (30 s) test video still has time to run:
+# up brings the controls (play selected); down reaches the progress bar, down again the
+# track buttons
+key DPAD_UP; sleep 1; key DPAD_DOWN; sleep 0.5; key DPAD_DOWN; sleep 1; shot 06b-track-buttons
+key DPAD_CENTER; sleep 2; shot 06c-audio-choices
+key BACK; sleep 1; key BACK; sleep 1
+# left/right with the controls hidden stop on chapter marks
+key DPAD_LEFT; sleep 0.5; key DPAD_RIGHT; sleep 1; shot 06a-chapter-skip
+# scrubbing on the progress bar stops on chapters
+key DPAD_UP; sleep 0.5; key DPAD_DOWN; sleep 0.5; key DPAD_RIGHT; sleep 0.5; shot 06d-chapter-scrub
+# the remote's rewind and fast-forward buttons scrub too, whatever has focus
+key MEDIA_REWIND; sleep 1; key MEDIA_FAST_FORWARD; sleep 0.3; shot 06f-fast-forward-button
+# holding right scrubs (and commits on release)
+adb shell input keyevent --longpress KEYCODE_DPAD_RIGHT; sleep 0.3; shot 06e-held-scrub
+sleep 2
+key BACK; sleep 1
+logs play
+# Start again from the home screen, wherever the short test video left the player.
+fresh
+key DPAD_DOWN; sleep 1
+# a film that has two editions
+key DPAD_RIGHT DPAD_CENTER; sleep 4; shot 07a-editions
+back_until $MAIN; sleep 2
+# a title whose file fails: retries, then server conversion
+key DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_CENTER; sleep 4; key DPAD_CENTER; sleep 28; shot 07b-converted-player
+logs conversion 60
+back_until $MAIN; sleep 2
+# a 4K title the connection can't carry
+key DPAD_RIGHT DPAD_RIGHT DPAD_CENTER; sleep 4; key DPAD_CENTER; sleep 7; shot 08-4k-needs-hdr
+logs 4k
+key DPAD_CENTER; sleep 10; shot 08b-switched-to-hd
+logs hd-switch
+launch; sleep 6
+back_until $MAIN; sleep 2
+# tabs, downloads and settings
+key DPAD_UP DPAD_UP DPAD_UP; sleep 1; shot 09-nav
+key DPAD_RIGHT; sleep 3; key DPAD_DOWN; sleep 1; shot 10-movies-tab-all-button
+key DPAD_LEFT; sleep 1; key DPAD_CENTER; sleep 4; shot 11-all-movies
+key DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_DOWN DPAD_CENTER; sleep 3; shot 11b-letter-jump
+back_until $MAIN; sleep 1
+key DPAD_UP DPAD_RIGHT DPAD_RIGHT; sleep 4; shot 12-kids-tab
+key DPAD_RIGHT; sleep 2; key DPAD_DOWN; sleep 1; shot 13-downloads
+key DPAD_CENTER; sleep 8; shot 14-play-from-cache
+logs cache
+back_until $MAIN; sleep 1
+key DPAD_UP DPAD_UP DPAD_RIGHT DPAD_RIGHT; sleep 2; key DPAD_DOWN; sleep 1; shot 15-settings
+key DPAD_CENTER; sleep 1; shot 16-settings-changed
+key DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN; sleep 1; shot 16b-settings-subtitles
+key DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN; sleep 1; shot 16c-settings-playback
+logs end
+# pink theme
+adb shell am force-stop tv.plexflix.app
+launch --ei demoTheme 1
+sleep 12; shot 17-pink-home
+key DPAD_DOWN DPAD_CENTER; sleep 4; shot 18-pink-details
+back_until $MAIN; key DPAD_UP DPAD_UP DPAD_UP DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT; sleep 2; shot 19-pink-settings
+# a part-watched show: Resume, Watch from beginning, and From start under the part-watched episode
+fresh --es demoOpen 100; shot 19b-pink-show-watch-from-beginning
+key DPAD_DOWN DPAD_DOWN DPAD_DOWN; sleep 1; key DPAD_RIGHT; sleep 1; key DPAD_DOWN; sleep 1; shot 19c-pink-episode-from-start
+# Downloads keep going after leaving the app, even when Android reclaims the app's memory.
+adb shell am force-stop tv.plexflix.app
+launch; sleep 12
+key DPAD_DOWN DPAD_CENTER; sleep 4
+key DPAD_RIGHT DPAD_RIGHT DPAD_CENTER; sleep 2   # remove the earlier download of this title
+key DPAD_CENTER; sleep 4                          # and download it again
+F=$(adb shell ls /sdcard/Android/data/tv.plexflix.app/files/cache/ 2>/dev/null | tr -d '\r' | grep -m1 '^1\.')
+adb shell input keyevent KEYCODE_HOME; sleep 2
+adb shell am kill tv.plexflix.app                 # what a TV does when another app needs memory
+s1=$(adb shell stat -c %s /sdcard/Android/data/tv.plexflix.app/files/cache/$F 2>/dev/null | tr -d '\r'); sleep 12
+s2=$(adb shell stat -c %s /sdcard/Android/data/tv.plexflix.app/files/cache/$F 2>/dev/null | tr -d '\r')
+echo "BACKGROUND DOWNLOAD: file=$F after_leaving=$s1 twelve_seconds_later=$s2"
+adb shell ps -A | grep plexflix
+adb shell dumpsys activity services tv.plexflix.app | grep -E "ServiceRecord|isForeground" | head -4
+logs background-download
+
+# A 4K film too big for the drive: Download offers the choices, with sizes and why some
+# can't be picked; the compressed one is made by the server, then downloaded.
+adb shell am force-stop tv.plexflix.app
+launch --es demoOpen 10 --ei demoTheme 0; sleep 8; shot 30-4k-details
+key DPAD_RIGHT DPAD_RIGHT DPAD_CENTER; sleep 4; shot 30b-download-choices
+key DPAD_CENTER; sleep 3; shot 30c-server-preparing
+sleep 12; shot 30d-compressed-downloaded
+logs download-choices 40
+
+# The server out of reach: the connect screen offers the downloads, which play without it.
+adb shell am force-stop tv.plexflix.app
+launch --es demoServer http://10.0.2.2:9; sleep 20; shot 34-offline-connect-error
+key DPAD_RIGHT DPAD_CENTER; sleep 3; shot 34b-offline-downloads
+key DPAD_CENTER; sleep 8; shot 34c-offline-playing
+logs offline 30
+
+# Live TV, as a user with tuner access: the guide, the preview as the highlight moves,
+# full screen after sitting on a channel for 20 seconds, channel up, and back.
+adb shell am force-stop tv.plexflix.app; adb logcat -c
+launch --es demoToken demo --es demoTab livetv
+sleep 12; shot 22-livetv-guide
+key DPAD_DOWN; sleep 1   # nothing has focus yet: the first press lands on the tab bar
+key DPAD_DOWN; sleep 4; shot 23-livetv-preview
+key DPAD_DOWN; sleep 1; key DPAD_DOWN; sleep 4; shot 24-livetv-recording-now
+key DPAD_UP; sleep 1; key DPAD_RIGHT; sleep 2; shot 25-livetv-scheduled-next
+key DPAD_LEFT; sleep 23; shot 26-livetv-fullscreen-after-20s
+# with the banner gone, the first up only brings it back; the second changes channel
+sleep 7; key DPAD_UP; sleep 1; shot 26b-livetv-first-press-banner-only
+key DPAD_UP; shot 27a-livetv-tuning-card
+sleep 4; shot 27-livetv-channel-up
+# channel 9 is recording: left rewinds into the server's capture, back towards the start of the show
+key DPAD_LEFT; sleep 4; shot 27b-livetv-rewound
+# flipping faster than the tuners can follow (each tune takes the mock a second), then
+# a picture must still arrive
+for i in 1 2 3 4 5 6; do adb shell input keyevent KEYCODE_DPAD_UP; sleep 0.8; done
+sleep 10; shot 27c-livetv-after-fast-flipping
+logs livetv-flip 120
+key BACK; sleep 2; shot 28-livetv-back-to-guide
+logs livetv 80
+
+# The remote's fast-forward and rewind buttons, on an episode played from the start.
+adb shell am force-stop tv.plexflix.app
+launch --es demoPlay 1011; sleep 14
+key MEDIA_FAST_FORWARD; sleep 0.3; shot 28f-fast-forward-button
+sleep 2; key MEDIA_REWIND; sleep 0.3; shot 28g-rewind-button
+# "Alexa, pause" / Google Assistant: a pause sent to the app's media session
+adb shell dumpsys media_session | grep -m3 -E "SamFlix|tv.plexflix" | sed 's/^ */SESSION: /'
+adb shell dumpsys media_session | grep -A14 "tv.plexflix.app/SamFlix" | grep -m1 "state=" | cut -c1-90 | sed 's/^ */SESSION BEFORE PAUSE: /'
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 30 ]; then adb shell cmd media_session dispatch pause; else adb shell media dispatch pause; fi; sleep 3
+adb shell dumpsys media_session | grep -A14 "tv.plexflix.app/SamFlix" | grep -m1 "state=" | cut -c1-90 | sed 's/^ */SESSION AFTER PAUSE: /'
+shot 28h-paused-by-voice-command
+logs media-keys 20
+# Previous / next episode buttons, half-way down the left and right sides with the controls
+# up; each only when there is such an episode
+fresh --es demoPlay 1012; sleep 6   # a loaded emulator can take a while to start playing
+key DPAD_UP; sleep 1; shot 28i-episode-buttons
+# left from play/pause: the replay button, then Previous episode
+key DPAD_LEFT; key DPAD_LEFT; shot 28j-previous-selected
+key DPAD_CENTER; sleep 10; key DPAD_UP; sleep 1; shot 28k-first-episode-no-previous
+logs episode-buttons 30
+# Episodes playing on with no remote press: "Are you still watching?" (limits shortened
+# for the test), then the stream stops so the TV can sleep, and OK carries on.
+adb shell am force-stop tv.plexflix.app
+launch --es demoPlay 1011 --el demoStillWatchingMs 10000 --el demoStillWatchingAnswerMs 15000
+sleep 40; shot 29-still-watching
+sleep 16; shot 29b-stopped-so-tv-can-sleep
+adb shell dumpsys window windows | grep -m3 -iE "KEEP_SCREEN_ON|mCurrentFocus"
+key DPAD_CENTER; sleep 8; shot 29c-carried-on-next-episode
+logs still-watching 40
+# The server failing to answer: a plain-words message and Try again, which then works.
+flaky() { adb shell am force-stop tv.plexflix.app; launch --es demoToken "$1"; sleep 12; }
+flaky flaky1
+# Google TV's launcher can put a promotion up over everything: dismiss it and start again.
+if top | grep -q -E "tvlauncher|leanbacklauncher"; then key BACK; sleep 2; flaky flaky2; fi
+shot 33-load-error
+sleep 12; key DPAD_DOWN; sleep 1; key DPAD_DOWN; sleep 1; key DPAD_CENTER; sleep 5; shot 33b-after-try-again
+logs load-error 20
+# Updating from GitHub (the mock stands in for it, offering a newer build): offered on
+# start, downloaded, checked and handed to Android's installer, which asks to confirm.
+adb shell appops set tv.plexflix.app REQUEST_INSTALL_PACKAGES allow
+adb shell am force-stop tv.plexflix.app
+launch --ez demoUpdateCheck true; sleep 10
+# Google TV's launcher can put a promotion up over everything: dismiss it and start again.
+if top | grep -q -E "tvlauncher|leanbacklauncher"; then
+  key BACK; sleep 2; adb shell am force-stop tv.plexflix.app
+  launch --ez demoUpdateCheck true; sleep 10
+fi
+shot 31-update-offered
+key DPAD_CENTER; sleep 6; shot 31b-update-downloading
+sleep 8; shot 31c-update-confirm
+# Where Android asks to confirm (before Android 12), confirm: the app should open again
+# by itself once it has been replaced.
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -lt 31 ]; then
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null; adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null
+  XY=$(python3 -c '
+import re
+s = open("/tmp/ui.xml").read()
+m = re.search(r"text=\"(?:INSTALL|Install|UPDATE|Update)\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", s)
+print("%d %d" % ((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if m else "")')
+  echo "INSTALL BUTTON: ${XY:-not found}"
+  [ -n "$XY" ] && adb shell input tap $XY
+  sleep 20; shot 31d-reopened-after-update
+fi
+logs updates 30
+key BACK; sleep 2
+
+# ------------------------------------------------------------------ robustness
+mock_down() { pkill -f tools/mock_plex.py; sleep 1; echo "MOCK SERVER: down"; }
+# Started apart from this script, with nothing left attached to its output (or the emulator
+# step waits for it to finish).
+mock_up() { setsid python3 tools/mock_plex.py < /dev/null > /dev/null 2>> mock.log & sleep 3; echo "MOCK SERVER: up"; }
+
+# Search: type on the on-screen keyboard, open a result, come back, and the search is still there
+fresh
+key DPAD_UP DPAD_UP DPAD_UP; for i in 1 2 3 4 5; do adb shell input keyevent KEYCODE_DPAD_RIGHT; sleep 0.6; done; sleep 2
+key DPAD_DOWN DPAD_CENTER DPAD_RIGHT DPAD_CENTER; sleep 3; shot 35-search-typed
+for i in 1 2 3 4 5 6 7; do adb shell input keyevent KEYCODE_DPAD_RIGHT; sleep 0.3; done; sleep 1; shot 35b-search-result-selected
+key DPAD_CENTER; sleep 4; shot 35c-search-result-opened
+key BACK; sleep 2; shot 35d-back-to-search
+logs search 20
+
+# Larger text (an accessibility setting): pages still fit
+adb shell settings put system font_scale 1.3
+fresh; shot 36-large-text-home
+key DPAD_DOWN DPAD_CENTER; sleep 4; shot 36b-large-text-details
+back_until $MAIN; key DPAD_UP DPAD_UP DPAD_UP; for i in 1 2 3 4 5 6; do adb shell input keyevent KEYCODE_DPAD_RIGHT; sleep 0.6; done; sleep 2
+key DPAD_DOWN; sleep 1; shot 36c-large-text-settings
+adb shell settings put system font_scale 1.0
+logs large-text 20
+
+# The TV switching resolution (as it can when a video starts or ends): the page adjusts in place
+fresh --es demoOpen 1; shot 37-details-1080p
+adb shell wm size 1280x720; adb shell wm density 213; sleep 4; shot 37b-details-switched-to-720p; echo "TOP after switch: $(top)"
+adb shell wm size reset; adb shell wm density reset; sleep 4; shot 37c-details-back-to-1080p
+logs display-change 20
+
+# Memory: Android asks for memory back, then closes the app in the background; coming back
+# from the launcher puts the viewer back where they were
+fresh
+adb shell am send-trim-memory tv.plexflix.app RUNNING_CRITICAL; sleep 2
+key DPAD_DOWN DPAD_RIGHT DPAD_RIGHT; sleep 2; shot 38-after-memory-pressure
+# Opened from the launcher, as a viewer would (the server settings are already in place)
+adb shell am force-stop tv.plexflix.app
+adb shell monkey -p tv.plexflix.app -c android.intent.category.LEANBACK_LAUNCHER 1 > /dev/null 2>&1; sleep 12
+key DPAD_DOWN DPAD_CENTER; sleep 4; shot 38a-title-page-before-leaving
+adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am kill tv.plexflix.app; sleep 2
+echo "PROCESS AFTER KILL: $(adb shell pidof tv.plexflix.app | tr -d '\r')"
+adb shell monkey -p tv.plexflix.app -c android.intent.category.LEANBACK_LAUNCHER 1 > /dev/null 2>&1; sleep 10
+shot 38b-restored-after-process-death
+logs process-death 30
+
+# The server going away and coming back: pages say so and Try again works; playback copes
+fresh
+key DPAD_DOWN; mock_down
+key DPAD_CENTER; sleep 12; shot 39-details-server-down
+mock_up
+key DPAD_CENTER; sleep 6; shot 39b-details-after-server-back
+# Mid-film, the video arriving at about real time: the server goes away for 25 seconds
+fresh --es demoToken slowstream --es demoPlay 1011
+sleep 2; mock_down; sleep 22; shot 39c-playing-server-gone
+sleep 3; mock_up; sleep 12; shot 39d-playing-server-back
+logs outage 60
+
+# ------------------------------------------------------------------ offline playback
+sdk() { adb shell getprop ro.build.version.sdk | tr -d '\r'; }
+net_off() {
+  if [ "$(sdk)" -ge 30 ]; then adb shell cmd connectivity airplane-mode enable; else adb shell svc wifi disable; adb shell svc data disable; fi
+  sleep 3
+  echo "NETWORK OFF: server $(adb shell 'ping -c1 -W2 10.0.2.2 > /dev/null 2>&1 && echo reachable || echo unreachable' | tr -d '\r'), internet $(adb shell 'ping -c1 -W2 8.8.8.8 > /dev/null 2>&1 && echo reachable || echo unreachable' | tr -d '\r')"
+}
+net_on() {
+  if [ "$(sdk)" -ge 30 ]; then adb shell cmd connectivity airplane-mode disable; else adb shell svc wifi enable; adb shell svc data enable; fi
+  sleep 5; echo "NETWORK ON"
+}
+reports() { grep "MOCK REPORT" mock.log | grep -E "$1" | tail -${2:-4} | sed 's/^/REPORT: /'; }
+
+# Two episodes downloaded as they are, for playing one after the other offline
+fresh --es demoDownload 1011,1012; sleep 40; shot 40-episodes-downloaded
+
+# 1. Server there: a download plays from the device and is reported as the Local Cache
+#    player, which is how it shows in Plex and Tautulli
+fresh --es demoPlay 1011; sleep 15; key BACK; sleep 4
+reports "rk=1011 " 4
+logs offline-reported 30
+
+# 2. No network at all, no server: the downloads still play, one episode after the next,
+#    and where they got to is kept on the device
+mock_down; net_off
+adb shell am force-stop tv.plexflix.app
+launch; sleep 20; shot 41-offline-connect-error
+key DPAD_RIGHT DPAD_CENTER; sleep 3; shot 41b-offline-downloads
+key BACK; sleep 1
+fresh --es demoPlay 1011; sleep 6; shot 41c-offline-episode-1
+# Episode 1 runs to its end (a 30 s file), and episode 2 follows from the downloads
+sleep 35; shot 41d-offline-episode-2-follows
+sleep 4; key BACK; sleep 4
+logs offline-play 60
+
+# 3. Back online: the server is told where the downloads got to (episode 1 watched,
+#    episode 2 part-way), and Continue Watching catches up
+net_on; mock_up
+fresh; sleep 8; shot 42-back-online
+reports "rk=101[12] " 6
+logs offline-synced 30
+
+# ------------------------------------------------------------------ responsiveness
+# Cold start time (three runs), then frame times while moving around the home screen.
+adb shell am force-stop tv.plexflix.app
+for i in 1 2 3; do
+  adb shell am force-stop tv.plexflix.app; sleep 2
+  adb shell am start -W -n tv.plexflix.app/.ui.MainActivity --es demoServer http://10.0.2.2:8099 --es demoToken no-livetv | grep -E "TotalTime|WaitTime" | tr '\n' ' '; echo " (cold start $i)"
+done
+sleep 8
+adb shell dumpsys gfxinfo tv.plexflix.app reset > /dev/null
+for i in $(seq 1 6); do adb shell input keyevent KEYCODE_DPAD_RIGHT; sleep 0.25; done
+for i in $(seq 1 6); do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 0.25; done
+for i in $(seq 1 6); do adb shell input keyevent KEYCODE_DPAD_UP; sleep 0.25; done
+sleep 2
+echo "===== FRAMES (home screen, rows and posters)"
+adb shell dumpsys gfxinfo tv.plexflix.app | grep -E "Total frames|Janky frames|percentile|Slow UI|Slow bitmap|Slow issue|Frame deadline missed"
+adb shell dumpsys meminfo tv.plexflix.app | grep -E "TOTAL PSS|TOTAL:|Java Heap|Native Heap" | head -4
+logs responsiveness 10
+
+# ------------------------------------------------------------------ stress
+# Thousands of random remote presses (no touch, no app switching) across every screen the
+# app can reach, looking for crashes and freezes. Other apps' crashes (a random key can open
+# the system's own TV app, which crashes on Android 9) don't stop it; this app's own crashes
+# and freezes are picked up from the log.
+adb shell am force-stop tv.plexflix.app
+launch; sleep 10
+adb shell monkey -p tv.plexflix.app -s 4242 --throttle 120 --ignore-crashes --ignore-timeouts --pct-touch 0 --pct-motion 0 --pct-trackball 0 \
+  --pct-pinchzoom 0 --pct-rotation 0 --pct-flip 0 --pct-appswitch 0 --pct-anyevent 0 \
+  --pct-nav 65 --pct-majornav 33 --pct-syskeys 2 -v 2500 2>&1 | grep -E "Events injected|CRASH|NOT RESPONDING|Monkey finished|aborted" | head -20
+shot 32-after-stress
+logs stress 60
+
+# ------------------------------------------------------------------ summary
+echo "===== CRASHES AND FREEZES"
+if [ -s /tmp/crashes.log ]; then cat /tmp/crashes.log; else echo "none"; fi
+echo "(StrictMode reports are summarised by the workflow, with names restored)"
+grep -q "FATAL EXCEPTION\|ANR in" /tmp/crashes.log && exit 1
+exit 0

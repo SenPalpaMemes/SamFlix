@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Overrides of Media3's player control sizes: a thicker, easier-to-see progress bar
+     with a larger handle, and bigger centre buttons for viewing from the sofa. -->
+<resources>
+    <dimen name="exo_styled_progress_bar_height">4dp</dimen>
+    <dimen name="exo_styled_progress_enabled_thumb_size">14dp</dimen>
+    <dimen name="exo_styled_progress_dragged_thumb_size">18dp</dimen>
+    <dimen name="exo_styled_progress_margin_bottom">58dp</dimen>
+    <dimen name="exo_styled_bottom_bar_height">64dp</dimen>
+    <dimen name="exo_icon_size">56dp</dimen>
+</resources>
