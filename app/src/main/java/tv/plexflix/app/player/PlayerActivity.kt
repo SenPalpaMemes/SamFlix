@@ -567,8 +567,42 @@ class PlayerActivity : ComponentActivity() {
         if (id(o).contains(SIDECAR)) return file.streams.firstOrNull { it.streamType == streamType && it.id == id(o).substringAfterLast(SIDECAR) }
         val plexInFile = file.streams.filter { it.streamType == streamType && it.key.isNullOrEmpty() }
         val inFile = options.filter { !id(it).contains(SIDECAR) }
-        if (plexInFile.size != inFile.size) return null
-        return plexInFile.getOrNull(inFile.indexOf(o))
+        val format = o.group.getTrackFormat(o.index)
+        if (type != C.TRACK_TYPE_AUDIO) {
+            if (plexInFile.size != inFile.size) return null
+            return plexInFile.getOrNull(inFile.indexOf(o))
+        }
+        // Audio: the positions only count when the codec agrees too. Otherwise a track the
+        // player leaves out (or orders differently) shifts the names, and the menu ticks a
+        // TrueHD name against the Dolby Digital track that is really playing.
+        val byPosition = if (plexInFile.size == inFile.size) plexInFile.getOrNull(inFile.indexOf(o)) else null
+        if (byPosition != null && sameAudio(byPosition, format)) return byPosition
+        val matches = plexInFile.filter { sameAudio(it, format) }
+        return matches.singleOrNull()
+            ?: matches.filter { s -> format.channelCount <= 0 || s.channels == format.channelCount }.singleOrNull()
+    }
+
+    /** Whether a Plex audio stream and a player track are the same codec (and language, when both say). */
+    private fun sameAudio(s: PlexStream, f: Format): Boolean {
+        val codec = when (f.sampleMimeType) {
+            MimeTypes.AUDIO_TRUEHD -> setOf("truehd")
+            MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> setOf("eac3")
+            MimeTypes.AUDIO_AC3 -> setOf("ac3")
+            MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_EXPRESS -> setOf("dca", "dts")
+            MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_DTS_X -> setOf("dca", "dts", "dca-ma", "dts-hd")
+            MimeTypes.AUDIO_AAC -> setOf("aac")
+            MimeTypes.AUDIO_FLAC -> setOf("flac")
+            MimeTypes.AUDIO_OPUS -> setOf("opus")
+            MimeTypes.AUDIO_VORBIS -> setOf("vorbis")
+            MimeTypes.AUDIO_MPEG -> setOf("mp3")
+            else -> return true
+        }
+        if (s.codec.lowercase() !in codec) return false
+        val lang = f.language?.takeIf { it != "und" }?.substringBefore('-')
+        val plexLang = s.languageTag.takeIf { it.isNotEmpty() }?.substringBefore('-')
+        if (lang == null || plexLang == null) return true
+        fun iso3(t: String) = runCatching { Locale.forLanguageTag(t).isO3Language }.getOrDefault(t)
+        return iso3(lang) == iso3(plexLang)
     }
 
     private fun describe(f: Format): String {
@@ -612,7 +646,8 @@ class PlayerActivity : ComponentActivity() {
             // A converted stream carries one audio track; the server is told which to use.
             val streams = file.streams.filter { it.streamType == 2 }
             if (streams.isEmpty()) return
-            val current = streams.indexOfFirst { it.id == (chosenAudioId ?: streams.firstOrNull { s -> s.selected }?.id) }
+            val inUse = chosenAudioId ?: streams.firstOrNull { s -> s.selected }?.id ?: streams.first().id
+            val current = streams.indexOfFirst { it.id == inUse }
             pick("Audio", streams.map { trackLabel(it) }, current) { which ->
                 val chosen = streams[which]
                 if (which == current) return@pick
@@ -795,7 +830,10 @@ class PlayerActivity : ComponentActivity() {
         }
         // Remember the choice by its position, so a converted stream (if it comes to that) uses the same track.
         val audioIndex = groups.flatMap { g -> (0 until g.length).map { g to it } }.indexOf(fallback)
-        chosenAudioId = part?.streams?.filter { it.streamType == 2 }?.getOrNull(audioIndex)?.id ?: chosenAudioId
+        val plexAudio = part?.streams?.filter { it.streamType == 2 && it.key.isNullOrEmpty() }.orEmpty()
+        chosenAudioId = plexAudio.getOrNull(audioIndex)?.takeIf { sameAudio(it, chosen) }?.id
+            ?: plexAudio.filter { sameAudio(it, chosen) }.let { m -> m.singleOrNull() ?: m.firstOrNull { it.channels == chosen.channelCount } }?.id
+            ?: chosenAudioId
     }
 
     /**
