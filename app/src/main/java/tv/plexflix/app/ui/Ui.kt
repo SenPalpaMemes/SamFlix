@@ -91,11 +91,11 @@ object Palette {
         if (theme == 1) {
             // Indie's Theme, after a cherry-blossom keyboard: white keys (the page), a pastel
             // pink frame and keys (tab bar, cards, buttons), hot-pink legends (highlights) and
-            // a blossom branch (see BlossomBranch). Text is the branch's dark cocoa, to read
-            // easily from the sofa.
-            Bg = Color(0xFFFFF8FA); Surface = Color(0xFFF9D5DE); Ink = Color(0xFF4A2C31); Dim = Color(0xFF9A5A70)
-            Accent = Color(0xFFE2457E); Focus = Color(0xFFE2457E); OnFocus = Color.White; Chip = Color(0xFFF7CCD7)
-            NavBg = Color(0xFFF7CCD7)
+            // a blossom branch (see BlossomBranch). The page is a soft blush rather than white,
+            // which glares on a TV; text is the branch's dark cocoa, to read easily from the sofa.
+            Bg = Color(0xFFF6E3E8); Surface = Color(0xFFF2CBD5); Ink = Color(0xFF4A2C31); Dim = Color(0xFF9A5A70)
+            Accent = Color(0xFFE2457E); Focus = Color(0xFFE2457E); OnFocus = Color.White; Chip = Color(0xFFF0C3CF)
+            NavBg = Color(0xFFF0C0CD)
         } else {
             Bg = Color(0xFF0A0A0D); Surface = Color(0xFF1C1C22); Ink = Color(0xFFF3F3F3); Dim = Color(0xFFA9A9B2)
             Accent = Color(0xFFFF5A3C); Focus = Color.White; OnFocus = Color.Black; Chip = Color(0x2EFFFFFF)
