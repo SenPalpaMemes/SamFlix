@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -418,7 +419,21 @@ private fun MainScreen(onSignOut: () -> Unit, onSwitchServer: () -> Unit) {
         // shows through it. Tabs scroll sideways if there are too many to fit, and the
         // clock keeps its own space on the right.
         AnimatedVisibility(!fullscreen, enter = fadeIn(tween(200)), exit = fadeOut(tween(150))) {
-        Box(Modifier.fillMaxWidth().background(Palette.NavBg)) {
+        Box(Modifier.fillMaxWidth()) {
+        // The bar's colour runs a little way past its bottom edge and fades out, so it melts
+        // into the artwork and page below instead of ending on a hard line.
+        // Only over artwork (home, libraries, Kids): list pages start right under the bar.
+        val fade = if (tab.key in setOf("home", "kids") || tab.section != null) NavFade else 0.dp
+        Box(
+            Modifier.fillMaxWidth().height(NavHeight + fade).background(
+                Brush.verticalGradient(
+                    0f to Palette.NavBg,
+                    (NavHeight * 0.7f) / (NavHeight + fade) to Palette.NavBg,
+                    NavHeight / (NavHeight + fade) to Palette.NavBg.copy(alpha = if (fade > 0.dp) 0.75f else 1f),
+                    1f to Palette.NavBg.copy(alpha = 0f),
+                )
+            )
+        )
         // Indie's Theme: a cherry-blossom branch reaching in over the right of the tab bar.
         if (Palette.Light) BlossomBranch(Modifier.align(Alignment.TopEnd).width(400.dp).height(NavHeight))
         Row(
