@@ -5,6 +5,7 @@ import tv.plexflix.app.data.friendlyError
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -717,7 +718,27 @@ private fun GridScreen(path: String, title: String) {
     val rowLead = with(LocalDensity.current) { 10.dp.toPx() }
     val steady = remember(rowLead) { PinSpec(rowLead) }
 
-    Column(Modifier.fillMaxSize()) {
+    // Resting on a poster plays its trailer full screen over the grid, as on the home
+    // screen. Moving the selection ends it at once; BACK ends it and stays on the poster.
+    var resumed by remember { mutableStateOf(true) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumed = true }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { resumed = false }
+    var focusedItem by remember { mutableStateOf<PlexItem?>(null) }
+    var shownItem by remember { mutableStateOf<PlexItem?>(null) }
+    var trailerPlaying by remember { mutableStateOf(false) }
+    var trailerStopped by remember { mutableStateOf(false) }
+    LaunchedEffect(focusedItem) {
+        trailerPlaying = false
+        trailerStopped = false
+        delay(220)
+        shownItem = focusedItem
+    }
+    BackHandler(enabled = trailerPlaying) { trailerStopped = true; trailerPlaying = false }
+    val expand by animateFloatAsState(if (trailerPlaying) 1f else 0f, tween(if (app.lowRam) 0 else if (trailerPlaying) 500 else 180), label = "gridTrailer")
+    DisposableEffect(Unit) { onDispose { trailerPlaying = false } }
+
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().alpha(1f - expand)) {
         T(title, Modifier.padding(start = Gutter, top = 26.dp, bottom = 6.dp), size = 24.sp, weight = FontWeight.Bold, maxLines = 1)
         // Until the size of the list is known, empty poster tiles hold the space, so the
         // page appears at once instead of after a "Loading…" pause.
@@ -761,7 +782,13 @@ private fun GridScreen(path: String, title: String) {
                             progress = item?.progress ?: 0f,
                             badge = item?.editionTitle?.ifEmpty { null },
                             watched = item != null && item.watched && item.viewOffset == 0L,
-                            onClick = { if (item != null) openItem(ctx, item, false) },
+                            onFocus = { focusedItem = item },
+                            onClick = {
+                                // OK during a film's trailer starts the film; shows open their page.
+                                if (item != null && trailerPlaying && item.type == "movie") {
+                                    PlayerActivity.play(ctx, item.ratingKey, resume = true)
+                                } else if (item != null) openItem(ctx, item, false)
+                            },
                         )
                     }
                 }
@@ -769,7 +796,8 @@ private fun GridScreen(path: String, title: String) {
                 if (letters.size > 1) {
                     // A-Z shortcuts: press right from the posters, pick a letter, press OK.
                     Column(
-                        Modifier.fillMaxHeight().width(34.dp).padding(end = 10.dp, top = 6.dp, bottom = 10.dp),
+                        Modifier.fillMaxHeight().width(34.dp).padding(end = 10.dp, top = 6.dp, bottom = 10.dp)
+                            .onFocusChanged { if (it.hasFocus) focusedItem = null },
                         verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         letters.take(28).forEach { (letter, start) ->
@@ -782,6 +810,35 @@ private fun GridScreen(path: String, title: String) {
                 }
             }
         }
+    }
+    }
+
+    // The trailer, over the grid. It stays invisible (and the grid stays put underneath,
+    // holding the selection) until the trailer's first frame is on screen.
+    Box(Modifier.fillMaxSize().alpha(expand)) {
+        Backdrop(
+            shownItem,
+            app.prefs.trailerAutoplay && resumed && !trailerStopped && shownItem?.type in setOf("movie", "show"),
+            Modifier.fillMaxSize(),
+            onPlaying = { trailerPlaying = it },
+        )
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xB3000000), 0.55f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0x99000000))))
+        shownItem?.let { item ->
+            Column(Modifier.align(Alignment.BottomStart).padding(start = Gutter, bottom = 34.dp).fillMaxWidth(0.48f)) {
+                T(item.displayTitle, size = 28.sp, color = Color.White, weight = FontWeight.Bold, maxLines = 1, lineHeight = 32.sp, shadow = TextShadow)
+                Spacer(Modifier.height(6.dp))
+                T(item.metaLine, size = 13.sp, color = Color(0xFFE6E6E6), maxLines = 1, shadow = TextShadow)
+                Spacer(Modifier.height(8.dp))
+                T(item.summary, size = 13.sp, color = Color.White, maxLines = 2, lineHeight = 18.sp, shadow = TextShadow)
+                Spacer(Modifier.height(10.dp))
+                T(
+                    if (item.type == "movie") "▶  Press OK to play  ·  BACK to keep browsing" else "Press OK for episodes  ·  BACK to keep browsing",
+                    size = 13.sp, color = Color.White, weight = FontWeight.SemiBold, shadow = TextShadow,
+                )
+            }
+        }
+    }
     }
 }
 
