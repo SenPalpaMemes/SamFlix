@@ -811,7 +811,6 @@ private fun GridScreen(path: String, title: String) {
             }
         }
     }
-    }
 
     // The trailer, over the grid. It stays invisible (and the grid stays put underneath,
     // holding the selection) until the trailer's first frame is on screen.
