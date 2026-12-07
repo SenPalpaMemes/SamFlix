@@ -723,11 +723,13 @@ private fun GridScreen(path: String, title: String) {
     var resumed by remember { mutableStateOf(true) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumed = true }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { resumed = false }
-    var focusedItem by remember { mutableStateOf<PlexItem?>(null) }
+    // Kept by position: the selected poster's title may arrive after the selection does.
+    var focusedIndex by remember { mutableIntStateOf(-1) }
+    val focusedItem = if (focusedIndex < 0) null else pages[focusedIndex / PAGE]?.getOrNull(focusedIndex % PAGE)
     var shownItem by remember { mutableStateOf<PlexItem?>(null) }
     var trailerPlaying by remember { mutableStateOf(false) }
     var trailerStopped by remember { mutableStateOf(false) }
-    LaunchedEffect(focusedItem) {
+    LaunchedEffect(focusedItem?.ratingKey) {
         trailerPlaying = false
         trailerStopped = false
         delay(220)
@@ -782,7 +784,7 @@ private fun GridScreen(path: String, title: String) {
                             progress = item?.progress ?: 0f,
                             badge = item?.editionTitle?.ifEmpty { null },
                             watched = item != null && item.watched && item.viewOffset == 0L,
-                            onFocus = { focusedItem = item },
+                            onFocus = { focusedIndex = i },
                             onClick = {
                                 // OK during a film's trailer starts the film; shows open their page.
                                 if (item != null && trailerPlaying && item.type == "movie") {
@@ -797,7 +799,7 @@ private fun GridScreen(path: String, title: String) {
                     // A-Z shortcuts: press right from the posters, pick a letter, press OK.
                     Column(
                         Modifier.fillMaxHeight().width(34.dp).padding(end = 10.dp, top = 6.dp, bottom = 10.dp)
-                            .onFocusChanged { if (it.hasFocus) focusedItem = null },
+                            .onFocusChanged { if (it.hasFocus) focusedIndex = -1 },
                         verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         letters.take(28).forEach { (letter, start) ->
