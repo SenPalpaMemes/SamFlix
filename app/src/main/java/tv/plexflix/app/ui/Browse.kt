@@ -188,12 +188,7 @@ fun BrowseScreen(
             )
         )
 
-        // Under the tab bar, a full-screen trailer fades in from the bar's colour, so the
-        // bar never sits as a hard strip on top of the picture (most visible on the pink theme).
-        Box(
-            Modifier.padding(top = NavHeight).fillMaxWidth().height(28.dp).alpha(expand)
-                .background(Brush.verticalGradient(0f to Palette.Bg, 1f to Color.Transparent))
-        )
+        // The tab bar fades into the picture itself (see NavFade in MainActivity).
 
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(0.5f + 0.28f * expand).fillMaxWidth()) {

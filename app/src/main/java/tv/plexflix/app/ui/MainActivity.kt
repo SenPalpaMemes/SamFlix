@@ -428,8 +428,8 @@ private fun MainScreen(onSignOut: () -> Unit, onSwitchServer: () -> Unit) {
             Modifier.fillMaxWidth().height(NavHeight + fade).background(
                 Brush.verticalGradient(
                     0f to Palette.NavBg,
-                    (NavHeight * 0.7f) / (NavHeight + fade) to Palette.NavBg,
-                    NavHeight / (NavHeight + fade) to Palette.NavBg.copy(alpha = if (fade > 0.dp) 0.75f else 1f),
+                    (NavHeight * 0.85f) / (NavHeight + fade) to Palette.NavBg,
+                    NavHeight / (NavHeight + fade) to Palette.NavBg.copy(alpha = if (fade > 0.dp) 0.6f else 1f),
                     1f to Palette.NavBg.copy(alpha = 0f),
                 )
             )
@@ -455,7 +455,7 @@ private fun MainScreen(onSignOut: () -> Unit, onSwitchServer: () -> Unit) {
                         Pill(
                             t.label, tabFocus[t.key]?.let { Modifier.focusRequester(it) } ?: Modifier,
                             selected = t.key == tab.key, quiet = true,
-                            pad = PaddingValues(horizontal = 11.dp, vertical = 8.dp),
+                            pad = PaddingValues(horizontal = 11.dp, vertical = 6.dp),
                             // Thin grey-pink text is hard to read on pink; give it more weight there.
                             quietWeight = if (Palette.Light) FontWeight.Medium else FontWeight.Normal,
                             onFocus = { focusedTab = t.key },
@@ -523,7 +523,7 @@ private fun SearchScreen() {
         searching = false
     }
 
-    Row(Modifier.fillMaxSize().padding(top = 70.dp, start = Gutter, end = Gutter)) {
+    Row(Modifier.fillMaxSize().padding(top = NavHeight + 14.dp, start = Gutter, end = Gutter)) {
         Column(Modifier.width(250.dp)) {
             T(if (query.isEmpty()) "Search" else query, size = 20.sp, weight = FontWeight.SemiBold,
                 color = if (query.isEmpty()) Palette.Dim else Palette.Ink, maxLines = 1)

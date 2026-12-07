@@ -181,7 +181,7 @@ fun SettingsScreen(onSignOut: () -> Unit, onSwitchServer: () -> Unit) {
     // block for remote navigation, and "down" from a tab only enters a block that begins
     // below that tab; a full-screen list would never receive focus.
     LazyColumn(
-        Modifier.padding(top = 60.dp).fillMaxSize(),
+        Modifier.padding(top = NavHeight + 4.dp).fillMaxSize(),
         contentPadding = PaddingValues(start = Gutter, end = Gutter, top = 6.dp, bottom = 40.dp),
     ) {
         itemsIndexed(lines) { _, line ->

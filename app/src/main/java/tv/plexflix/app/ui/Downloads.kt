@@ -60,7 +60,7 @@ fun DownloadsScreen(firstFocus: FocusRequester? = null) {
 
     // Starts below the tab bar so "down" from the tabs can reach it (see Settings).
     LazyColumn(
-        Modifier.padding(top = 60.dp).fillMaxSize(),
+        Modifier.padding(top = NavHeight + 4.dp).fillMaxSize(),
         contentPadding = PaddingValues(start = Gutter, end = Gutter, top = 6.dp, bottom = 40.dp),
     ) {
         item {

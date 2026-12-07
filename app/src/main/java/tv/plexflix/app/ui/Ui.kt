@@ -108,9 +108,9 @@ object Palette {
 val TextShadow = Shadow(Color(0xCC000000), Offset(0f, 1.5f), 6f)
 
 /** Height reserved for the tab bar at the top of the main screens. */
-val NavHeight = 56.dp
+val NavHeight = 46.dp
 /** How far the tab bar's colour fades out below it. */
-val NavFade = 30.dp
+val NavFade = 14.dp
 
 /** Horizontal screen margin (TV overscan-safe). */
 val Gutter = 48.dp
