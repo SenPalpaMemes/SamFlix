@@ -88,8 +88,11 @@ back_until $MAIN; sleep 2
 key DPAD_UP DPAD_UP DPAD_UP; sleep 1; shot 09-nav
 key DPAD_RIGHT; sleep 3; key DPAD_DOWN; sleep 1; shot 10-movies-tab-all-button
 key DPAD_LEFT; sleep 1; key DPAD_CENTER; sleep 2; shot 11-all-movies
-sleep 7; shot 11a-all-movies-trailer
-key DPAD_RIGHT; sleep 1; shot 11a2-moved-trailer-ends
+sleep 2; shot 11a0-preview-opening
+sleep 6; shot 11a-preview-trailer
+key DPAD_RIGHT; sleep 1; shot 11a2-preview-next-poster
+key DPAD_DOWN; sleep 1; shot 11a3-down-closes-preview
+key DPAD_UP; sleep 1
 key DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_DOWN DPAD_CENTER; sleep 3; shot 11b-letter-jump
 back_until $MAIN; sleep 1
 key DPAD_UP DPAD_RIGHT DPAD_RIGHT; sleep 4; shot 12-kids-tab
