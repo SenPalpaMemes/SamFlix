@@ -1,5 +1,20 @@
 package tv.plexflix.app.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.Dp
 import tv.plexflix.app.data.friendlyError
 
 import android.content.Context
@@ -697,8 +712,54 @@ private fun GridScreen(path: String, title: String) {
         letters = app.plex.letters(path)
     }
 
-    // Which poster should take the selection: the first one, or the target of a letter jump.
+    // Rows scroll by exactly one row when the selection changes row, and not at all when
+    // it moves sideways, so the grid never shuffles while moving left and right.
+    val rowLead = with(LocalDensity.current) { 10.dp.toPx() }
+    val steady = remember(rowLead) { PinSpec(rowLead) }
     val gridState = rememberLazyGridState()
+    val focusManager = LocalFocusManager.current
+    val rowLeadPx = with(LocalDensity.current) { 14.dp.toPx() }
+
+    // Preview: resting on a poster opens a panel under its row, between the rows, with the
+    // title's artwork and then its trailer. Left and right along the row swap what the panel
+    // shows; up and down close it and carry on through the grid; BACK closes it.
+    var resumed by remember { mutableStateOf(true) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumed = true }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { resumed = false }
+    // Kept by position: the selected poster's title may arrive after the selection does.
+    var focusedIndex by remember { mutableIntStateOf(-1) }
+    val focusedItem = if (focusedIndex < 0) null else pages[focusedIndex / PAGE]?.getOrNull(focusedIndex % PAGE)
+    var shownItem by remember { mutableStateOf<PlexItem?>(null) }
+    LaunchedEffect(focusedItem?.ratingKey) {
+        delay(220)
+        shownItem = focusedItem
+    }
+    val previews = app.prefs.trailerAutoplay && resumed
+    var panelRow by remember { mutableIntStateOf(-1) }
+    var panelOpen by remember { mutableStateOf(false) }
+    val panelAnim = remember { Animatable(0f) }
+    LaunchedEffect(panelOpen) {
+        panelAnim.animateTo(if (panelOpen) 1f else 0f, tween(if (app.lowRam) 0 else if (panelOpen) 480 else 200, easing = FastOutSlowInEasing))
+    }
+    val showPanel = panelRow >= 0 && (panelOpen || panelAnim.value > 0f)
+    // Grid positions: the page title is the first entry, the panel sits after its row.
+    fun lazyIndex(i: Int): Int = 1 + i + if (showPanel && i >= (panelRow + 1) * COLUMNS) 1 else 0
+    LaunchedEffect(focusedIndex, previews) {
+        if (focusedIndex < 0 || !previews) { panelOpen = false; return@LaunchedEffect }
+        val row = focusedIndex / COLUMNS
+        if (panelOpen && panelRow == row) return@LaunchedEffect
+        panelOpen = false
+        delay(PREVIEW_DELAY_MS)
+        snapshotFlow { panelAnim.value }.first { it == 0f }
+        if (pages[focusedIndex / PAGE]?.getOrNull(focusedIndex % PAGE)?.type !in setOf("movie", "show")) return@LaunchedEffect
+        panelRow = row
+        panelOpen = true
+        withFrameNanos { }
+        gridState.animateScrollToItem(1 + row * COLUMNS, -rowLeadPx.toInt())
+    }
+    BackHandler(enabled = panelOpen) { panelOpen = false }
+
+    // Which poster should take the selection: the first one, or the target of a letter jump.
     val target = remember { FocusRequester() }
     var targetIndex by remember { mutableIntStateOf(0) }
     var jump by remember { mutableIntStateOf(0) }
@@ -708,91 +769,107 @@ private fun GridScreen(path: String, title: String) {
             loadPage(targetIndex / PAGE)
             return@LaunchedEffect
         }
-        gridState.scrollToItem(targetIndex)
+        if (jump > 0) {
+            panelOpen = false
+            panelAnim.snapTo(0f)
+        }
+        gridState.scrollToItem(if (targetIndex == 0) 0 else lazyIndex(targetIndex))
         repeat(3) { withFrameNanos { } }
         runCatching { target.requestFocus() }
     }
 
-    // Rows scroll by exactly one row when the selection changes row, and not at all when
-    // it moves sideways, so the grid never shuffles while moving left and right.
-    val rowLead = with(LocalDensity.current) { 10.dp.toPx() }
-    val steady = remember(rowLead) { PinSpec(rowLead) }
-
-    // Resting on a poster plays its trailer full screen over the grid, as on the home
-    // screen. Moving the selection ends it at once; BACK ends it and stays on the poster.
-    var resumed by remember { mutableStateOf(true) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumed = true }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { resumed = false }
-    // Kept by position: the selected poster's title may arrive after the selection does.
-    var focusedIndex by remember { mutableIntStateOf(-1) }
-    val focusedItem = if (focusedIndex < 0) null else pages[focusedIndex / PAGE]?.getOrNull(focusedIndex % PAGE)
-    var shownItem by remember { mutableStateOf<PlexItem?>(null) }
-    var trailerPlaying by remember { mutableStateOf(false) }
-    var trailerStopped by remember { mutableStateOf(false) }
-    LaunchedEffect(focusedItem?.ratingKey) {
-        trailerPlaying = false
-        trailerStopped = false
-        delay(220)
-        shownItem = focusedItem
+    val pageTitle: @Composable (Modifier) -> Unit = { m ->
+        T(title, m.padding(start = Gutter, top = 26.dp, bottom = 6.dp), size = 24.sp, weight = FontWeight.Bold, maxLines = 1)
     }
-    BackHandler(enabled = trailerPlaying) { trailerStopped = true; trailerPlaying = false }
-    val expand by animateFloatAsState(if (trailerPlaying) 1f else 0f, tween(if (app.lowRam) 0 else if (trailerPlaying) 500 else 180), label = "gridTrailer")
-    DisposableEffect(Unit) { onDispose { trailerPlaying = false } }
-
-    Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().alpha(1f - expand)) {
-        T(title, Modifier.padding(start = Gutter, top = 26.dp, bottom = 6.dp), size = 24.sp, weight = FontWeight.Bold, maxLines = 1)
-        // Until the size of the list is known, empty poster tiles hold the space, so the
-        // page appears at once instead of after a "Loading…" pause.
-        val count = if (total < 0) COLUMNS * 3 else total
-        when {
-            total < 0 && error != null -> {
-                val retry = remember { FocusRequester() }
-                Column(Modifier.padding(start = Gutter)) {
-                    T(error.orEmpty(), color = Palette.Dim)
-                    Spacer(Modifier.height(12.dp))
-                    Pill("Try again", Modifier.focusRequester(retry)) { error = null; loadPage(0) }
-                }
-                LaunchedEffect(Unit) { runCatching { retry.requestFocus() } }
+    // Until the size of the list is known, empty poster tiles hold the space, so the
+    // page appears at once instead of after a "Loading…" pause.
+    val count = if (total < 0) COLUMNS * 3 else total
+    when {
+        total < 0 && error != null -> Column(Modifier.fillMaxSize()) {
+            pageTitle(Modifier)
+            val retry = remember { FocusRequester() }
+            Column(Modifier.padding(start = Gutter)) {
+                T(error.orEmpty(), color = Palette.Dim)
+                Spacer(Modifier.height(12.dp))
+                Pill("Try again", Modifier.focusRequester(retry)) { error = null; loadPage(0) }
             }
-            total == 0 -> T("Nothing here yet.", Modifier.padding(start = Gutter), color = Palette.Dim)
-            else -> Row(Modifier.fillMaxSize()) {
+            LaunchedEffect(Unit) { runCatching { retry.requestFocus() } }
+        }
+        total == 0 -> Column(Modifier.fillMaxSize()) {
+            pageTitle(Modifier)
+            T("Nothing here yet.", Modifier.padding(start = Gutter), color = Palette.Dim)
+        }
+        else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+            // The panel takes what's left of the screen under one row of posters: about two
+            // thirds of it on a 16:9 TV.
+            val gridWidth = maxWidth - (if (letters.size > 1) 34.dp else 0.dp) - Gutter - 12.dp
+            val rowHeight = (gridWidth - 12.dp * (COLUMNS - 1)) / COLUMNS * 1.5f
+            val panelHeight = (maxHeight - rowHeight - 10.dp - 14.dp * 2 - 6.dp).coerceIn(maxHeight * 0.45f, maxHeight * 0.75f)
+
+            val poster: @Composable (Int) -> Unit = { i ->
+                val item = pages[i / PAGE]?.getOrNull(i % PAGE)
+                // Fetch this poster's page, and the one a few rows ahead.
+                LaunchedEffect(i / PAGE) {
+                    loadPage(i / PAGE)
+                    // The next page is fetched as soon as this one is on screen.
+                    if (total > 0 && (i / PAGE + 1) * PAGE < total) loadPage(i / PAGE + 1)
+                }
+                // One card whether or not its title has arrived yet, so the
+                // selection isn't lost when a page of posters loads under it.
+                ArtCard(
+                    imageUrl = item?.let { app.plex.image(it.posterPath, if (app.lowRam) 180 else POSTER_W, if (app.lowRam) 270 else POSTER_H) },
+                    fallbackTitle = item?.displayTitle.orEmpty(),
+                    aspect = 2f / 3f,
+                    modifier = Modifier.fillMaxWidth().then(if (i == targetIndex) Modifier.focusRequester(target) else Modifier),
+                    progress = item?.progress ?: 0f,
+                    badge = item?.editionTitle?.ifEmpty { null },
+                    watched = item != null && item.watched && item.viewOffset == 0L,
+                    onFocus = { focusedIndex = i },
+                    onClick = {
+                        // OK with the preview open on a film starts the film; shows open their page.
+                        if (item != null && panelOpen && item.type == "movie") {
+                            PlayerActivity.play(ctx, item.ratingKey, resume = true)
+                        } else if (item != null) openItem(ctx, item, false)
+                    },
+                )
+            }
+
+            Row(Modifier.fillMaxSize()) {
                 CompositionLocalProvider(LocalBringIntoViewSpec provides steady) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(COLUMNS),
                     state = gridState,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(start = Gutter, end = 12.dp, top = 10.dp, bottom = 40.dp),
+                    modifier = Modifier.weight(1f).onPreviewKeyEvent { e ->
+                        if (e.type != KeyEventType.KeyDown || !showPanel) return@onPreviewKeyEvent false
+                        when (e.key) {
+                            // Down from the row above the panel: close it at once, then move,
+                            // so the selection lands on the next row instead of past the panel.
+                            Key.DirectionDown -> if (focusedIndex / COLUMNS == panelRow) {
+                                panelOpen = false
+                                scope.launch {
+                                    panelAnim.snapTo(0f)
+                                    withFrameNanos { }
+                                    focusManager.moveFocus(FocusDirection.Down)
+                                }
+                                true
+                            } else false
+                            Key.DirectionUp -> { panelOpen = false; false }
+                            else -> false
+                        }
+                    },
+                    contentPadding = PaddingValues(start = Gutter, end = 12.dp, bottom = 40.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    items(count = count, key = { it }) { i ->
-                        val item = pages[i / PAGE]?.getOrNull(i % PAGE)
-                        // Fetch this poster's page, and the one a few rows ahead.
-                        LaunchedEffect(i / PAGE) {
-                            loadPage(i / PAGE)
-                            // The next page is fetched as soon as this one is on screen.
-                            if (total > 0 && (i / PAGE + 1) * PAGE < total) loadPage(i / PAGE + 1)
-                        }
-                        // One card whether or not its title has arrived yet, so the
-                        // selection isn't lost when a page of posters loads under it.
-                        ArtCard(
-                            imageUrl = item?.let { app.plex.image(it.posterPath, if (app.lowRam) 180 else POSTER_W, if (app.lowRam) 270 else POSTER_H) },
-                            fallbackTitle = item?.displayTitle.orEmpty(),
-                            aspect = 2f / 3f,
-                            modifier = Modifier.fillMaxWidth().then(if (i == targetIndex) Modifier.focusRequester(target) else Modifier),
-                            progress = item?.progress ?: 0f,
-                            badge = item?.editionTitle?.ifEmpty { null },
-                            watched = item != null && item.watched && item.viewOffset == 0L,
-                            onFocus = { focusedIndex = i },
-                            onClick = {
-                                // OK during a film's trailer starts the film; shows open their page.
-                                if (item != null && trailerPlaying && item.type == "movie") {
-                                    PlayerActivity.play(ctx, item.ratingKey, resume = true)
-                                } else if (item != null) openItem(ctx, item, false)
-                            },
-                        )
+                    item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
+                        T(title, Modifier.padding(top = 26.dp), size = 24.sp, weight = FontWeight.Bold, maxLines = 1)
                     }
+                    val split = if (showPanel) minOf((panelRow + 1) * COLUMNS, count) else count
+                    items(count = split, key = { it }) { i -> poster(i) }
+                    if (showPanel) item(key = "preview", span = { GridItemSpan(maxLineSpan) }) {
+                        PreviewPanel(shownItem, previews && panelOpen, panelHeight, panelAnim.value)
+                    }
+                    items(count = count - split, key = { split + it }) { j -> poster(split + j) }
                 }
                 }
                 if (letters.size > 1) {
@@ -813,33 +890,53 @@ private fun GridScreen(path: String, title: String) {
             }
         }
     }
+}
 
-    // The trailer, over the grid. It stays invisible (and the grid stays put underneath,
-    // holding the selection) until the trailer's first frame is on screen.
-    Box(Modifier.fillMaxSize().alpha(expand)) {
-        Backdrop(
-            shownItem,
-            app.prefs.trailerAutoplay && resumed && !trailerStopped && shownItem?.type in setOf("movie", "show"),
-            Modifier.fillMaxSize(),
-            onPlaying = { trailerPlaying = it },
-        )
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xB3000000), 0.55f to Color.Transparent)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0x99000000))))
-        shownItem?.let { item ->
-            Column(Modifier.align(Alignment.BottomStart).padding(start = Gutter, bottom = 34.dp).fillMaxWidth(0.48f)) {
-                T(item.displayTitle, size = 28.sp, color = Color.White, weight = FontWeight.Bold, maxLines = 1, lineHeight = 32.sp, shadow = TextShadow)
-                Spacer(Modifier.height(6.dp))
-                T(item.metaLine, size = 13.sp, color = Color(0xFFE6E6E6), maxLines = 1, shadow = TextShadow)
-                Spacer(Modifier.height(8.dp))
-                T(item.summary, size = 13.sp, color = Color.White, maxLines = 2, lineHeight = 18.sp, shadow = TextShadow)
-                Spacer(Modifier.height(10.dp))
-                T(
-                    if (item.type == "movie") "▶  Press OK to play  ·  BACK to keep browsing" else "Press OK for episodes  ·  BACK to keep browsing",
-                    size = 13.sp, color = Color.White, weight = FontWeight.SemiBold, shadow = TextShadow,
+/** How long the selection rests on a poster before its preview opens. */
+private const val PREVIEW_DELAY_MS = 1200L
+
+/**
+ * The preview that opens between the rows of a grid: details on the left, the artwork and
+ * then the trailer on the right. [open] runs from 0 (closed) to 1; the contents keep their
+ * full size and are revealed from the top as it opens.
+ */
+@Composable
+private fun PreviewPanel(item: PlexItem?, trailerActive: Boolean, height: Dp, open: Float) {
+    Box(
+        Modifier.fillMaxWidth().height(height * open).clipToBounds()
+    ) {
+        Box(
+            Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).height(height)
+                .clip(RoundedCornerShape(8.dp)).background(Palette.Surface)
+        ) {
+            Backdrop(
+                item, trailerActive && item?.type in setOf("movie", "show"),
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight().aspectRatio(16f / 9f, matchHeightConstraintsFirst = true),
+            )
+            // The picture fades into the panel on its left, where the details sit.
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val artStart = (1f - (maxHeight * (16f / 9f)) / maxWidth).coerceIn(0f, 0.8f)
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.horizontalGradient(0f to Palette.Surface, artStart to Palette.Surface, (artStart + 0.18f).coerceAtMost(1f) to Color.Transparent)
+                    )
                 )
             }
+            item?.let {
+                Column(Modifier.align(Alignment.CenterStart).padding(horizontal = 24.dp).fillMaxWidth(0.4f)) {
+                    T(it.displayTitle, size = 26.sp, color = Palette.Ink, weight = FontWeight.Bold, maxLines = 2, lineHeight = 30.sp)
+                    Spacer(Modifier.height(6.dp))
+                    T(it.metaLine, size = 13.sp, color = Palette.Dim, maxLines = 1)
+                    Spacer(Modifier.height(10.dp))
+                    T(it.summary, size = 13.sp, color = Palette.Ink, maxLines = 5, lineHeight = 18.sp)
+                    Spacer(Modifier.height(12.dp))
+                    T(
+                        if (it.type == "movie") "▶  Press OK to play" else "Press OK for episodes",
+                        size = 13.sp, color = Palette.Accent, weight = FontWeight.SemiBold,
+                    )
+                }
+            }
         }
-    }
     }
 }
 
