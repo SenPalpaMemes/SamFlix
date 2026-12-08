@@ -455,7 +455,7 @@ private fun MainScreen(onSignOut: () -> Unit, onSwitchServer: () -> Unit) {
                         Pill(
                             t.label, tabFocus[t.key]?.let { Modifier.focusRequester(it) } ?: Modifier,
                             selected = t.key == tab.key, quiet = true,
-                            pad = PaddingValues(horizontal = 11.dp, vertical = 6.dp),
+                            pad = PaddingValues(horizontal = 11.dp, vertical = 4.dp),
                             // Thin grey-pink text is hard to read on pink; give it more weight there.
                             quietWeight = if (Palette.Light) FontWeight.Medium else FontWeight.Normal,
                             onFocus = { focusedTab = t.key },
