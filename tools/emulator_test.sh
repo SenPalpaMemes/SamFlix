@@ -215,7 +215,7 @@ sleep 12; key DPAD_DOWN; sleep 1; key DPAD_DOWN; sleep 1; key DPAD_CENTER; sleep
 logs load-error 20
 # ------------------------------------------------------------------ colour blindness
 # OpenDyslexic with each colour-blindness mode: the subtitle file's red/green/blue words are
-# recoloured, for the file's own subtitle (direct play, title 1) and for one drawn from
+# recoloured, for the file's own subtitle (direct play, title 4; title 1 plays from its download) and for one drawn from
 # OpenSubtitles (converted stream, title 7). Mode 0 shows the file's colours as they are.
 cb_check() {
   python3 - "$OUT/$1.png" "$2" "$1" <<'PY' >> /tmp/cb.log
@@ -237,7 +237,7 @@ PY
 }
 : > /tmp/cb.log
 for mode in 0 1 2 3; do
-  for rk in 1 7; do
+  for rk in 4 7; do
     fresh --es demoToken plainvideo --ei demoSubtitleFont 1 --ei demoColourBlind $mode --es demoPlay $rk; sleep 6
     shot 36-colourblind-$mode-title$rk; cb_check 36-colourblind-$mode-title$rk $mode
     key BACK; sleep 1; key BACK; sleep 1
