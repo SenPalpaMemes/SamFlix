@@ -862,15 +862,23 @@ private fun GridScreen(path: String, title: String) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
-                        T(title, Modifier.padding(top = 26.dp), size = 24.sp, weight = FontWeight.Bold, maxLines = 1)
+                    // One list of entries (the page title, the posters and the preview panel),
+                    // drawn by a single item block. Moving a poster between blocks would
+                    // rebuild it and drop the selection when the panel opens above its row.
+                    val panelAt = if (showPanel) 1 + minOf(panelRow * COLUMNS, count) else -1
+                    val entries = 1 + count + if (showPanel) 1 else 0
+                    fun posterOf(e: Int) = e - 1 - if (panelAt in 0 until e) 1 else 0
+                    items(
+                        count = entries,
+                        key = { e -> when { e == 0 -> "title"; e == panelAt -> "preview"; else -> posterOf(e) } },
+                        span = { e -> if (e == 0 || e == panelAt) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+                    ) { e ->
+                        when (e) {
+                            0 -> T(title, Modifier.padding(top = 26.dp), size = 24.sp, weight = FontWeight.Bold, maxLines = 1)
+                            panelAt -> PreviewPanel(shownItem, previews && panelOpen, panelHeight, panelAnim.value)
+                            else -> poster(posterOf(e))
+                        }
                     }
-                    val split = if (showPanel) minOf(panelRow * COLUMNS, count) else count
-                    items(count = split, key = { it }) { i -> poster(i) }
-                    if (showPanel) item(key = "preview", span = { GridItemSpan(maxLineSpan) }) {
-                        PreviewPanel(shownItem, previews && panelOpen, panelHeight, panelAnim.value)
-                    }
-                    items(count = count - split, key = { split + it }) { j -> poster(split + j) }
                 }
                 }
                 if (letters.size > 1) {
