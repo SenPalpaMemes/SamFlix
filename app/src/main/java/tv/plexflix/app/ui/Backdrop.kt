@@ -90,10 +90,7 @@ fun Backdrop(
     val ctx = LocalContext.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var showing by remember { mutableStateOf(false) }
-    // The trailer is revealed once its framing (bar crop) is decided, or after a short
-    // wait, so it doesn't visibly zoom as it starts.
-    var framed by remember { mutableStateOf(false) }
-    val revealed = showing && framed
+    val revealed = showing
     var aspect by remember { mutableFloatStateOf(16f / 9f) }
     // Share of the video's width and height that is picture rather than burned-in bars.
     var activeX by remember { mutableFloatStateOf(1f) }
@@ -189,33 +186,25 @@ fun Backdrop(
         }
     }
 
-    // Measure burned-in black bars from a few frames, then fix the framing once for the
-    // whole trailer: following every scene made the picture zoom in and out as dark
-    // scenes came and went. Each side keeps the smallest bar seen across the samples.
+    // Measure burned-in black bars from the first frames on screen, then fix the framing
+    // once for the whole trailer: following every scene made the picture zoom in and out
+    // as dark scenes came and went. The trailer shows (picture and sound together) at once;
+    // the crop settles within about a second. Each side keeps the smallest bar seen.
     LaunchedEffect(sessionId, showing) {
-        framed = false
         if (!showing) return@LaunchedEffect
         val samples = ArrayList<Bars>()
-        val started = System.currentTimeMillis()
-        var revealTimer = true
-        for (wait in longArrayOf(250, 400, 500, 700, 1000, 1000, 1500, 1500, 2000, 2000, 2500)) {
+        for (wait in longArrayOf(250, 300, 350, 1000, 1000, 1500, 2000, 2500, 3000)) {
             delay(wait)
-            if (revealTimer && System.currentTimeMillis() - started >= REVEAL_WAIT_MS) {
-                framed = true // no decision yet (dark opening): show it uncropped for now
-                revealTimer = false
-            }
             val frame = textureView?.takeIf { it.isAvailable }?.getBitmap(BAR_SAMPLE_W, BAR_SAMPLE_H) ?: continue
             samples += measureBars(frame) ?: continue
-            if (samples.size < 3) continue
+            if (samples.size < 2) continue
             val b = Bars(samples.minOf { it.top }, samples.minOf { it.bottom }, samples.minOf { it.left }, samples.minOf { it.right })
             activeX = 1f - b.left - b.right
             activeY = 1f - b.top - b.bottom
             activeShiftX = (b.left - b.right) / 2f
             activeShiftY = (b.top - b.bottom) / 2f
-            framed = true
             break
         }
-        framed = true
     }
 
     LaunchedEffect(revealed) { onPlaying(revealed) }
@@ -287,8 +276,6 @@ private class Bars(val top: Float, val bottom: Float, val left: Float, val right
 private const val BAR_SAMPLE_W = 160
 private const val BAR_SAMPLE_H = 90
 
-/** Longest the trailer stays hidden while its framing is worked out. */
-private const val REVEAL_WAIT_MS = 1600L
 
 /**
  * Finds black bars burned into a (small) frame, side by side, or null when the frame is
