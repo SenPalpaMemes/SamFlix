@@ -30,31 +30,39 @@ adb shell settings put system screen_off_timeout 1800000
 key HOME; sleep 3
 
 # --- Developer mode: About > Build, pressed 7 times
-adb shell am start -a android.settings.DEVICE_INFO_SETTINGS; sleep 4
+adb shell am start -a android.settings.DEVICE_INFO_SETTINGS -p com.android.tv.settings; sleep 4
 b=$(focus "Build"); shot g01-about-build "$b"
 for i in 1 2 3 4 5 6 7; do adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 0.35; done
 sleep 0.3; shot g02-now-a-developer "$b"
 
-# --- Android's installer, as Downloader opens it
-adb push "$APK" /data/local/tmp/SamFlix.apk >/dev/null; adb shell chmod 644 /data/local/tmp/SamFlix.apk
-adb shell am start -a android.intent.action.VIEW -d file:///data/local/tmp/SamFlix.apk -t application/vnd.android.package-archive; sleep 6
-b=$(find_box "Install"); shot g03-install-prompt "$b"
-tap "Install"; sleep 20
-b=$(find_box "Open"); shot g04-installed "$b"
+# --- Settings home > Apps > Security & restrictions > Unknown sources (TV Settings app)
+TVS="-p com.android.tv.settings"
+adb shell am start -a android.settings.SETTINGS $TVS; sleep 4
+b=$(focus "Apps"); shot g03-settings-apps "$b"
+key DPAD_CENTER; sleep 3
+b=$(focus "Security"); shot g04-apps-security "$b"
+key DPAD_CENTER; sleep 3
+b=$(focus "Unknown sources"); shot g05-unknown-sources "$b"
+
+# --- Android's installer, as Downloader opens it: first blocked (the app isn't allowed
+# yet), then allowed.
+adb push "$APK" /sdcard/Download/SamFlix.apk >/dev/null
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/SamFlix.apk >/dev/null; sleep 3
+id=$(adb shell content query --uri content://media/external/file --projection _id --where "_display_name=\'SamFlix.apk\'" | grep -o "_id=[0-9]*" | head -1 | cut -d= -f2)
+echo "apk media id: $id"
+adb shell am start -a android.intent.action.VIEW -t application/vnd.android.package-archive -d content://media/external/file/$id --grant-read-uri-permission; sleep 6
+dump; b=$(python3 tools/ui_focus.py "Install" /tmp/ui.xml --find || python3 tools/ui_focus.py "Settings" /tmp/ui.xml --find); shot g06-installer "$b"
+if tap "Install"; then sleep 20; b=$(find_box "Open"); shot g07-installed "$b"; fi
 adb shell pm list packages | grep -q tv.plexflix.app || adb install -r "$APK"
 
-# --- Apps > Security & restrictions > Unknown sources > (app) > Allowed
-adb shell am start -a android.settings.APPLICATION_SETTINGS; sleep 4
-b=$(focus "Security"); shot g05-apps-security "$b"
-key DPAD_CENTER; sleep 3
-b=$(focus "Unknown sources"); shot g06-unknown-sources "$b"
-key DPAD_CENTER; sleep 3
-b=$(focus "SamFlix"); shot g07-unknown-sources-list "$b"
-key DPAD_CENTER; sleep 3; dump; shot g08-app-switch-off
-key DPAD_CENTER; sleep 2; shot g09-app-switch-on
+# --- The list of apps, and one app's switch: off, then Allowed
+adb shell am start -a android.settings.MANAGE_UNKNOWN_APP_SOURCES $TVS; sleep 4
+b=$(focus "SamFlix"); shot g08-unknown-sources-list "$b"
+key DPAD_CENTER; sleep 3; dump; b=$(python3 tools/ui_focus.py "SamFlix" /tmp/ui.xml --find); shot g09-app-switch-off "$b"
+key DPAD_CENTER; sleep 2; shot g10-app-switch-on "$b"
 
 # --- SamFlix's first screen
 key HOME; sleep 2
 adb shell monkey -p tv.plexflix.app -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1; sleep 14
-shot g10-samflix-sign-in
+shot g11-samflix-sign-in
 adb logcat -d | grep -i "SamFlix" | tail -20
