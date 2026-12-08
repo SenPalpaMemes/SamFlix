@@ -757,11 +757,17 @@ private fun GridScreen(path: String, title: String) {
         delay(PREVIEW_DELAY_MS)
         snapshotFlow { panelAnim.value }.first { it == 0f }
         if (pages[focusedIndex / PAGE]?.getOrNull(focusedIndex % PAGE)?.type !in setOf("movie", "show")) return@LaunchedEffect
+        // Bring the row to the top first, then open the panel in its place: it grows down
+        // from the top of the screen and pushes the row down beneath it.
+        gridState.animateScrollToItem(1 + row * COLUMNS, -rowLead.toInt())
         panelRow = row
         withFrameNanos { }
-        // The panel opens at the top of the screen and pushes its row down beneath it.
+        // The grid keeps its first row where it is when the (still flat) panel is added
+        // above it, so move to the panel itself.
+        gridState.scrollToItem(1 + row * COLUMNS, -rowLead.toInt())
         panelOpen = true
-        gridState.animateScrollToItem(1 + row * COLUMNS, -rowLead.toInt())
+        snapshotFlow { panelAnim.value }.first { it == 1f }
+        if (gridState.firstVisibleItemIndex != 1 + row * COLUMNS) gridState.animateScrollToItem(1 + row * COLUMNS, -rowLead.toInt())
     }
     BackHandler(enabled = panelOpen) { panelOpen = false }
 
