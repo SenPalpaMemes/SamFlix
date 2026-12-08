@@ -213,6 +213,50 @@ if top | grep -q -E "tvlauncher|leanbacklauncher"; then key BACK; sleep 2; flaky
 shot 33-load-error
 sleep 12; key DPAD_DOWN; sleep 1; key DPAD_DOWN; sleep 1; key DPAD_CENTER; sleep 5; shot 33b-after-try-again
 logs load-error 20
+# ------------------------------------------------------------------ install permission
+# The "install unknown apps" switch off for SamFlix: the update downloads, then "A SamFlix
+# update is ready" explains the one-off permission before anything opens Settings.
+upd_ok() { if grep -q "$2" /tmp/section.log; then echo "UPDATE OK: $1"; else echo "UPDATE FAIL: $1"; echo "UPDATE FAIL: $1" >> /tmp/crashes.log; fi; }
+offer_and_download() { fresh --ez demoUpdateCheck true "$@"; shot "$OFFER_SHOT"; key DPAD_CENTER; sleep 16; }
+adb shell appops set tv.plexflix.app REQUEST_INSTALL_PACKAGES deny
+OFFER_SHOT=34-update-offered-no-permission offer_and_download
+shot 34a-update-ready
+# BACK (same as Not now) closes it; nothing is remembered against this build.
+key BACK; sleep 2; shot 34b-not-now-closed
+OFFER_SHOT=34c-offered-again-next-launch offer_and_download
+shot 34d-update-ready-again
+# Continue: SamFlix's own switch in Settings. Back with it still off: "Can't install yet".
+key DPAD_CENTER; sleep 5; shot 34e-settings-switch
+key BACK; sleep 3; shot 34f-cant-install-yet
+# Try again, turn it on, come back: the update installs.
+key DPAD_CENTER; sleep 5
+adb shell appops set tv.plexflix.app REQUEST_INSTALL_PACKAGES allow
+key BACK; sleep 20; shot 34g-installed-after-permission
+adb logcat -d > /tmp/section.log
+upd_ok "update ready prompt before Settings" "install permission is off; asking"
+upd_ok "not now" "not now (until next launch)"
+upd_ok "settings opened (per-app switch, or security settings where there is none)" "opened android.settings.\\(MANAGE_UNKNOWN_APP_SOURCES\\|SECURITY_SETTINGS\\)"
+upd_ok "still off after Settings" "install permission still off"
+upd_ok "on after Settings, then installing" "install permission now on"
+logs install-permission 40
+# Fallbacks: no per-app screen opens the security settings; no settings screens at all
+# shows the steps (Android TV wording, in Indie's Theme; then Fire TV wording).
+adb shell appops set tv.plexflix.app REQUEST_INSTALL_PACKAGES deny
+OFFER_SHOT=35-offered offer_and_download --ei demoNoSettings 1
+key DPAD_CENTER; sleep 5; shot 35a-security-settings
+key BACK; sleep 3; key BACK; sleep 2
+OFFER_SHOT=35b-offered offer_and_download --ei demoNoSettings 2 --ei demoTheme 1
+key DPAD_CENTER; sleep 3; shot 35c-manual-steps-androidtv-indie
+key BACK; sleep 2
+OFFER_SHOT=35d-offered offer_and_download --ei demoNoSettings 2 --ez demoFireTv true --ei demoTheme 0
+key DPAD_CENTER; sleep 3; shot 35e-manual-steps-firetv
+# Turned on by hand, then Try again: installs.
+adb shell appops set tv.plexflix.app REQUEST_INSTALL_PACKAGES allow
+key DPAD_CENTER; sleep 20; shot 35f-installed-after-manual-steps
+adb logcat -d > /tmp/section.log
+upd_ok "security settings fallback" "opened android.settings.SECURITY_SETTINGS"
+logs install-fallbacks 40
+
 # Updating from GitHub (the mock stands in for it, offering a newer build): offered on
 # start, downloaded, checked and handed to Android's installer, which asks to confirm.
 adb shell appops set tv.plexflix.app REQUEST_INSTALL_PACKAGES allow
@@ -386,5 +430,5 @@ check "title with only an online trailer plays it" "fetched 9005"
 echo "===== CRASHES AND FREEZES"
 if [ -s /tmp/crashes.log ]; then cat /tmp/crashes.log; else echo "none"; fi
 echo "(StrictMode reports are summarised by the workflow, with names restored)"
-grep -q "FATAL EXCEPTION\|ANR in\|TRAILER FAIL" /tmp/crashes.log && exit 1
+grep -q "FATAL EXCEPTION\|ANR in\|TRAILER FAIL\|UPDATE FAIL" /tmp/crashes.log && exit 1
 exit 0

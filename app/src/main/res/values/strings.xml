@@ -1,3 +1,21 @@
 <resources>
     <string name="app_name">SamFlix</string>
+
+    <!-- Updater: asking for the "install unknown apps" permission. -->
+    <string name="update_ready_title">A SamFlix update is ready</string>
+    <!-- The body is shown as the instructions first, with the explanation below in smaller
+         text, so it isn't crowded on a 1080p TV. -->
+    <string name="update_ready_why">SamFlix isn\'t in the Play Store. I host it myself on GitHub, partly so I don\'t have to go through Google\'s app store process, and partly because SamFlix has features Google Play doesn\'t allow. Because of that, your TV needs your permission once before SamFlix can install its own updates.</string>
+    <string name="update_ready_steps">On the next screen, turn on \"Allow from this source\", then press Back to come back here. After that, updates install with one click.</string>
+    <string name="update_continue">Continue</string>
+    <string name="update_not_now">Not now</string>
+    <string name="update_try_again">Try again</string>
+
+    <string name="cant_install_title">The update can\'t install yet</string>
+    <string name="cant_install_body">The switch for SamFlix is still off. Since SamFlix comes from GitHub and not the Play Store, your TV blocks the update until you turn that switch on.\n\nSamFlix only installs its own updates, and you only need to do this once.</string>
+
+    <string name="manual_steps_title">One quick setting to change</string>
+    <string name="manual_steps_body_tv">1. Press Home, then open Settings\n2. Go to Apps → Security &amp; restrictions → Unknown sources\n3. Turn on SamFlix\n4. Come back to SamFlix and choose Try again</string>
+    <string name="manual_steps_body_fire">1. Press Home, then open Settings\n2. Go to My Fire TV → Developer options → Install unknown apps\n3. Turn on SamFlix\n4. Come back to SamFlix and choose Try again</string>
+    <string name="manual_steps_picture">Where to find the setting</string>
 </resources>

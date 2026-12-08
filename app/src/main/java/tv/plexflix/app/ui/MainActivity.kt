@@ -73,7 +73,11 @@ import tv.plexflix.app.data.Section
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        UpdateFlow.register(this, freshLaunch = savedInstanceState == null)
         if (BuildConfig.DEMO_HOOK) {
+            // Automated tests only: updater paths a test device can't otherwise show.
+            UpdateFlow.demoNoSettings = intent.getIntExtra("demoNoSettings", 0)
+            UpdateFlow.demoFireTv = intent.getBooleanExtra("demoFireTv", false)
             // Automated tests only: connect straight to a fake server.
             intent.getStringExtra("demoServer")?.let { server ->
                 val prefs = (application as App).prefs
@@ -113,12 +117,8 @@ class MainActivity : ComponentActivity() {
         UpdateFlow.announce(this)
         // A newer build on GitHub? (Checked at most every 6 hours; tests ask for it.)
         val testCheck = BuildConfig.DEMO_HOOK && intent.getBooleanExtra("demoUpdateCheck", false)
-        if (testCheck || (!BuildConfig.DEMO_HOOK && (application as App).updater.checkDue)) UpdateFlow.check(this, manual = testCheck)
-    }
-
-    override fun onResume() {
-        super.onResume()
-        UpdateFlow.resume(this)
+        val testAuto = BuildConfig.DEMO_HOOK && intent.getBooleanExtra("demoUpdateAuto", false)
+        if (testCheck || (!BuildConfig.DEMO_HOOK && (application as App).updater.checkDue)) UpdateFlow.check(this, manual = testCheck && !testAuto)
     }
 
     companion object {
