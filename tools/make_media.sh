@@ -12,6 +12,11 @@ ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=1280x536:rate=24 -f lavfi -i
   -vf "pad=1280:720:0:118:color=0x0e0e0e,noise=alls=7:allf=t,drawbox=x=1190:y=24:w=44:h=12:color=white@0.6:t=fill" \
   -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -movflags +faststart media/letterbox.mp4
 mkdir -p media/hls
+# A plain grey picture (for reading subtitle colours off the screen).
+ffmpeg -loglevel error -y -f lavfi -i color=c=0x303030:s=1280x720:rate=24 -f lavfi -i sine=frequency=440 -t 30 \
+  -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -movflags +faststart media/plain.mp4
+mkdir -p media/hls-plain
+ffmpeg -loglevel error -y -i media/plain.mp4 -c copy -f hls -hls_time 4 -hls_playlist_type vod -hls_segment_filename media/hls-plain/seg%d.ts media/hls-plain/index.m3u8
 ffmpeg -loglevel error -y -i media/file.mp4 -c copy -f hls -hls_time 4 -hls_playlist_type vod -hls_segment_filename media/hls/seg%d.ts media/hls/index.m3u8
 colors=(0x1d2b53 0x7a2e3a 0x134e5e 0x41295a 0x8a5a16 0x2c5364)
 for i in 0 1 2 3 4 5; do

@@ -238,13 +238,13 @@ PY
 : > /tmp/cb.log
 for mode in 0 1 2 3; do
   for rk in 1 7; do
-    fresh --ei demoSubtitleFont 1 --ei demoColourBlind $mode --es demoPlay $rk; sleep 6
+    fresh --es demoToken plainvideo --ei demoSubtitleFont 1 --ei demoColourBlind $mode --es demoPlay $rk; sleep 6
     shot 36-colourblind-$mode-title$rk; cb_check 36-colourblind-$mode-title$rk $mode
     key BACK; sleep 1; key BACK; sleep 1
   done
 done
 cat /tmp/cb.log; grep "COLOURBLIND FAIL" /tmp/cb.log >> /tmp/crashes.log
-launch --ei demoColourBlind 0; sleep 3
+launch --ei demoColourBlind 0 --es demoToken no-livetv; sleep 3
 logs colour-blindness 30
 
 # ------------------------------------------------------------------ install permission

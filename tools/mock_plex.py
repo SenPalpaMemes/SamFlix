@@ -332,6 +332,11 @@ class H(BaseHTTPRequestHandler):
         if p.startswith("/library/parts/9/"): return self.slow_zeros(BIG)
         if p.startswith("/library/parts/9001/"):  # title 1's trailer: uneven, noisy letterbox bars
             return self.file(os.path.join(ART, "letterbox.mp4"), "video/mp4")
+        # The token "plainvideo": a plain grey picture (the colour-blindness test reads the
+        # subtitle colours off the screen, so the picture mustn't have any of its own).
+        tok = self.headers.get("X-Plex-Token") or q.get("X-Plex-Token", [""])[0]
+        if tok == "plainvideo" and p.startswith("/library/parts/"):
+            return self.file(os.path.join(ART, "plain.mp4"), "video/mp4")
         if p.startswith("/library/parts/1/"):  # a bigger file served slowly, so a download takes a while
             return self.file(os.path.join(ART, "big.mp4"), "video/mp4", rate=2_500_000)
         if p.startswith("/library/parts/"):
@@ -349,7 +354,7 @@ class H(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
             if "/session/abc/base/" in p:
                 name = os.path.basename(p)
-                return self.file(os.path.join(ART, "hls", name), "application/vnd.apple.mpegurl" if name.endswith(".m3u8") else "video/mp2t")
+                return self.file(os.path.join(ART, "hls-plain" if tok == "plainvideo" else "hls", name), "application/vnd.apple.mpegurl" if name.endswith(".m3u8") else "video/mp2t")
             return self.js({})
         # GitHub releases stand-in: a newer build, whose APK is the one under test.
         if p == "/gh/latest":
