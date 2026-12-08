@@ -30,7 +30,7 @@ jobs:
         run: chmod +x gradlew && ./gradlew assembleRelease -Pdemo=true -PosBase=http://10.0.2.2:8099/os -PosDownload=http://10.0.2.2:8099/osdl -PupdatesUrl=http://10.0.2.2:8099/gh/latest
       - name: Test media and mock server
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg python3-pil
           bash tools/make_media.sh
           python3 tools/mock_plex.py 2> mock.log &
       - name: Enable KVM

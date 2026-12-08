@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
                     Palette.apply(prefs.theme)
                 }
                 if (intent.hasExtra("demoSubtitleFont")) prefs.subtitleFont = intent.getIntExtra("demoSubtitleFont", 0)
+                if (intent.hasExtra("demoColourBlind")) prefs.subtitleColourBlind = intent.getIntExtra("demoColourBlind", 0)
                 intent.getStringExtra("demoOpen")?.let { rk -> DetailActivity.details(this, rk) }
                 // Download these titles as they are (comma-separated rating keys).
                 intent.getStringExtra("demoDownload")?.split(',')?.let { keys ->

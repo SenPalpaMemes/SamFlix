@@ -213,6 +213,40 @@ if top | grep -q -E "tvlauncher|leanbacklauncher"; then key BACK; sleep 2; flaky
 shot 33-load-error
 sleep 12; key DPAD_DOWN; sleep 1; key DPAD_DOWN; sleep 1; key DPAD_CENTER; sleep 5; shot 33b-after-try-again
 logs load-error 20
+# ------------------------------------------------------------------ colour blindness
+# OpenDyslexic with each colour-blindness mode: the subtitle file's red/green/blue words are
+# recoloured, for the file's own subtitle (direct play, title 1) and for one drawn from
+# OpenSubtitles (converted stream, title 7). Mode 0 shows the file's colours as they are.
+cb_check() {
+  python3 - "$OUT/$1.png" "$2" "$1" <<'PY' >> /tmp/cb.log
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGB"); w, h = im.size
+px = im.crop((0, int(h * 0.55), w, h)).resize((w // 2, int(h * 0.45) // 2)).getdata()
+def n(c): return sum(1 for p in px if sum((a - b) ** 2 for a, b in zip(p, c)) < 45 ** 2)
+want = {"0": {"red": (255, 32, 32), "green": (32, 224, 32)},
+        "1": {"orange": (255, 166, 64), "sky blue": (86, 180, 233), "lavender": (201, 182, 255)},
+        "2": {"coral": (255, 90, 90), "cyan": (92, 225, 255), "coral (blue)": (255, 138, 122)},
+        "3": {}}[sys.argv[2]]
+gone = {"0": {}, "1": {"red": (255, 32, 32), "green": (32, 224, 32)},
+        "2": {"green": (32, 224, 32), "blue": (32, 96, 255)},
+        "3": {"red": (255, 32, 32), "green": (32, 224, 32), "blue": (32, 96, 255)}}[sys.argv[2]]
+bad = [k for k, c in want.items() if n(c) < 12] + ["still " + k for k, c in gone.items() if n(c) >= 12]
+print(("COLOURBLIND FAIL: %s %s" % (sys.argv[3], ", ".join(bad))) if bad else "COLOURBLIND OK: " + sys.argv[3])
+PY
+}
+: > /tmp/cb.log
+for mode in 0 1 2 3; do
+  for rk in 1 7; do
+    fresh --ei demoSubtitleFont 1 --ei demoColourBlind $mode --es demoPlay $rk; sleep 6
+    shot 36-colourblind-$mode-title$rk; cb_check 36-colourblind-$mode-title$rk $mode
+    key BACK; sleep 1; key BACK; sleep 1
+  done
+done
+cat /tmp/cb.log; grep "COLOURBLIND FAIL" /tmp/cb.log >> /tmp/crashes.log
+launch --ei demoColourBlind 0; sleep 3
+logs colour-blindness 30
+
 # ------------------------------------------------------------------ install permission
 # The "install unknown apps" switch off for SamFlix: the update downloads, then "A SamFlix
 # update is ready" explains the one-off permission before anything opens Settings.
@@ -430,5 +464,5 @@ check "title with only an online trailer plays it" "fetched 9005"
 echo "===== CRASHES AND FREEZES"
 if [ -s /tmp/crashes.log ]; then cat /tmp/crashes.log; else echo "none"; fi
 echo "(StrictMode reports are summarised by the workflow, with names restored)"
-grep -q "FATAL EXCEPTION\|ANR in\|TRAILER FAIL\|UPDATE FAIL" /tmp/crashes.log && exit 1
+grep -q "FATAL EXCEPTION\|ANR in\|TRAILER FAIL\|UPDATE FAIL\|COLOURBLIND FAIL" /tmp/crashes.log && exit 1
 exit 0

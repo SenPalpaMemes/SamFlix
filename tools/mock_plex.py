@@ -39,6 +39,8 @@ def movie(i, full=False, offset=0):
         elif i != 6: m["Extras"] = trailer_extras(9000 + i, local=True)
     return m
 
+COLOURED = '<font color="#ff2020">RED RED RED</font> <font color="#20e020">GREEN GREEN</font> <font color="#2060ff">BLUE BLUE</font>'
+
 def trailer_extras(rk, local):
     part = {"key": f"/library/parts/{rk}/1/trailer.mp4"}
     if local: part["file"] = f"/media/trailers/{rk}-trailer.mp4"
@@ -323,7 +325,8 @@ class H(BaseHTTPRequestHandler):
         if p.startswith("/library/streams/"):
             sid = p.rstrip("/").split("/")[-1]
             text = "FORCED SUBTITLE" if sid.endswith("3") else "FULL SUBTITLE"
-            body = "".join(f"{n+1}\n00:00:{n*2:02d},000 --> 00:00:{n*2+2:02d},000\n{text} {n+1}\n\n" for n in range(25)).encode()
+            # Coloured words, as subtitle files use for speakers: checked by the colour-blindness test.
+            body = "".join(f"{n+1}\n00:00:{n*2:02d},000 --> 00:00:{n*2+2:02d},000\n{COLOURED}\n{text} {n+1}\n\n" for n in range(25)).encode()
             self.send_response(200); self.send_header("Content-Type", "application/x-subrip")
             self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
         if p.startswith("/library/parts/9/"): return self.slow_zeros(BIG)
@@ -372,7 +375,7 @@ class H(BaseHTTPRequestHandler):
         if p in ("/osdl/en/download/sub/77", "/osdl/en/download/sub/78"):
             import io, zipfile
             def t(sec): return "00:%02d:%02d,000" % (sec // 60, sec % 60)
-            srt = "".join("%d\n%s --> %s\nOPENSUBTITLES %s %d\n\n" % (n + 1, t(n * 2), t(n * 2 + 2), "FORCED" if p.endswith("78") else "LINE", n) for n in range(300))
+            srt = "".join("%d\n%s --> %s\n%s\nOPENSUBTITLES %s %d\n\n" % (n + 1, t(n * 2), t(n * 2 + 2), COLOURED, "FORCED" if p.endswith("78") else "LINE", n) for n in range(300))
             buf = io.BytesIO()
             with zipfile.ZipFile(buf, "w") as z:
                 z.writestr("Mock.Release.1080p.srt", srt.encode("cp1252"))
