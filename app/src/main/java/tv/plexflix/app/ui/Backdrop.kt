@@ -90,6 +90,10 @@ fun Backdrop(
     val ctx = LocalContext.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var showing by remember { mutableStateOf(false) }
+    // The trailer is revealed once its framing (bar crop) is decided, or after a short
+    // wait, so it doesn't visibly zoom as it starts.
+    var framed by remember { mutableStateOf(false) }
+    val revealed = showing && framed
     var aspect by remember { mutableFloatStateOf(16f / 9f) }
     // Share of the video's width and height that is picture rather than burned-in bars.
     var activeX by remember { mutableFloatStateOf(1f) }
@@ -185,25 +189,36 @@ fun Backdrop(
         }
     }
 
-    // Measure burned-in black bars from a few frames once the trailer is on screen.
+    // Measure burned-in black bars from a few frames, then fix the framing once for the
+    // whole trailer: following every scene made the picture zoom in and out as dark
+    // scenes came and went. Each side keeps the smallest bar seen across the samples.
     LaunchedEffect(sessionId, showing) {
+        framed = false
         if (!showing) return@LaunchedEffect
-        var best: Bars? = null
-        for (wait in longArrayOf(700, 1300, 2000, 3000, 4500, 6500)) {
+        val samples = ArrayList<Bars>()
+        val started = System.currentTimeMillis()
+        var revealTimer = true
+        for (wait in longArrayOf(250, 400, 500, 700, 1000, 1000, 1500, 1500, 2000, 2000, 2500)) {
             delay(wait)
+            if (revealTimer && System.currentTimeMillis() - started >= REVEAL_WAIT_MS) {
+                framed = true // no decision yet (dark opening): show it uncropped for now
+                revealTimer = false
+            }
             val frame = textureView?.takeIf { it.isAvailable }?.getBitmap(BAR_SAMPLE_W, BAR_SAMPLE_H) ?: continue
-            val bars = measureBars(frame) ?: continue
-            // Dark scenes can look like bars, so each side keeps the smallest bar seen.
-            val b = best?.let { Bars(minOf(it.top, bars.top), minOf(it.bottom, bars.bottom), minOf(it.left, bars.left), minOf(it.right, bars.right)) } ?: bars
-            best = b
+            samples += measureBars(frame) ?: continue
+            if (samples.size < 3) continue
+            val b = Bars(samples.minOf { it.top }, samples.minOf { it.bottom }, samples.minOf { it.left }, samples.minOf { it.right })
             activeX = 1f - b.left - b.right
             activeY = 1f - b.top - b.bottom
             activeShiftX = (b.left - b.right) / 2f
             activeShiftY = (b.top - b.bottom) / 2f
+            framed = true
+            break
         }
+        framed = true
     }
 
-    LaunchedEffect(showing) { onPlaying(showing) }
+    LaunchedEffect(revealed) { onPlaying(revealed) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -213,14 +228,14 @@ fun Backdrop(
     }
 
     val quick = app.lowRam
-    val imageAlpha by animateFloatAsState(if (showing) 0f else 1f, tween(if (quick) 0 else if (showing) 600 else 250), label = "backdrop")
+    val imageAlpha by animateFloatAsState(if (revealed) 0f else 1f, tween(if (quick) 0 else if (revealed) 600 else 250), label = "backdrop")
     val cropX by animateFloatAsState(activeX, tween(if (quick) 0 else 400), label = "cropX")
     val cropY by animateFloatAsState(activeY, tween(if (quick) 0 else 400), label = "cropY")
     val shiftX by animateFloatAsState(activeShiftX, tween(if (quick) 0 else 400), label = "shiftX")
     val shiftY by animateFloatAsState(activeShiftY, tween(if (quick) 0 else 400), label = "shiftY")
     val url = if (app.lowRam) app.plex.image(item?.backdropPath, 960, 540) else app.plex.image(item?.backdropPath, 1280, 720)
 
-    BoxWithConstraints(modifier.clipToBounds().background(if (showing) Color.Black else Palette.Bg), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.clipToBounds().background(if (revealed) Color.Black else Palette.Bg), contentAlignment = Alignment.Center) {
         val p = player
         if (p != null) {
             // Cover the whole area: the visible part of the picture (without any burned-in
@@ -235,6 +250,8 @@ fun Backdrop(
                     modifier = Modifier.requiredSize(viewWidth, viewHeight)
                         // Centre the picture itself, not the frame, when its bars are uneven.
                         .offset(-viewWidth * shiftX, -viewHeight * shiftY)
+                        // Drawn (under the artwork) as soon as it has a picture, so its frames can
+                        // be measured before it is revealed.
                         .alpha(if (showing) 1f else 0f),
                 )
             }
@@ -269,6 +286,9 @@ private class Bars(val top: Float, val bottom: Float, val left: Float, val right
 /** Size the frames are sampled at: fine enough that a bar is measured to about 1%. */
 private const val BAR_SAMPLE_W = 160
 private const val BAR_SAMPLE_H = 90
+
+/** Longest the trailer stays hidden while its framing is worked out. */
+private const val REVEAL_WAIT_MS = 1600L
 
 /**
  * Finds black bars burned into a (small) frame, side by side, or null when the frame is
