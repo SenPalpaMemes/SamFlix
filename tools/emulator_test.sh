@@ -97,7 +97,10 @@ key DPAD_UP; sleep 1; key DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT; sleep 7; shot 11c-on
 key DPAD_RIGHT; sleep 7; shot 11d-no-trailer-artwork-only
 key DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_DOWN DPAD_CENTER; sleep 3; shot 11b-letter-jump
 back_until $MAIN; sleep 1
-key DPAD_UP DPAD_RIGHT DPAD_RIGHT; sleep 4; shot 12-kids-tab
+# All TV Shows: the show's own copy has no trailer, so it borrows its other copy's local one.
+key DPAD_UP DPAD_RIGHT; sleep 3; key DPAD_DOWN; sleep 1; key DPAD_LEFT; sleep 1; key DPAD_CENTER; sleep 10; shot 11e-show-borrows-trailer
+back_until $MAIN; sleep 1
+key DPAD_UP DPAD_RIGHT; sleep 4; shot 12-kids-tab
 key DPAD_RIGHT; sleep 2; key DPAD_DOWN; sleep 1; shot 13-downloads
 key DPAD_CENTER; sleep 8; shot 14-play-from-cache
 logs cache
