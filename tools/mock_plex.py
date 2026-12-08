@@ -327,6 +327,8 @@ class H(BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Type", "application/x-subrip")
             self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
         if p.startswith("/library/parts/9/"): return self.slow_zeros(BIG)
+        if p.startswith("/library/parts/9001/"):  # title 1's trailer: uneven, noisy letterbox bars
+            return self.file(os.path.join(ART, "letterbox.mp4"), "video/mp4")
         if p.startswith("/library/parts/1/"):  # a bigger file served slowly, so a download takes a while
             return self.file(os.path.join(ART, "big.mp4"), "video/mp4", rate=2_500_000)
         if p.startswith("/library/parts/"):

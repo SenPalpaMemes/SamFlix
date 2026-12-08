@@ -18,6 +18,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +94,10 @@ fun Backdrop(
     // Share of the video's width and height that is picture rather than burned-in bars.
     var activeX by remember { mutableFloatStateOf(1f) }
     var activeY by remember { mutableFloatStateOf(1f) }
+    // Where the picture's centre sits off the frame's centre, as a share of the frame
+    // (bars that are thicker on one side, common in trailers re-encoded from YouTube).
+    var activeShiftX by remember { mutableFloatStateOf(0f) }
+    var activeShiftY by remember { mutableFloatStateOf(0f) }
     var sessionId by remember { mutableIntStateOf(0) }
     var textureView by remember { mutableStateOf<TextureView?>(null) }
     val session = remember { TrailerSession() }
@@ -161,6 +166,8 @@ fun Backdrop(
         aspect = if (trailer.aspect > 0.5f) trailer.aspect else 16f / 9f
         activeX = 1f
         activeY = 1f
+        activeShiftX = 0f
+        activeShiftY = 0f
         p.volume = if (app.prefs.trailerSound) 1f else 0f
         p.setMediaItem(MediaItem.fromUri(trailer.directUrl))
         p.playWhenReady = false
@@ -181,17 +188,18 @@ fun Backdrop(
     // Measure burned-in black bars from a few frames once the trailer is on screen.
     LaunchedEffect(sessionId, showing) {
         if (!showing) return@LaunchedEffect
-        var bestX = -1f
-        var bestY = -1f
-        for (wait in longArrayOf(700, 1300, 2000, 3000)) {
+        var best: Bars? = null
+        for (wait in longArrayOf(700, 1300, 2000, 3000, 4500, 6500)) {
             delay(wait)
-            val frame = textureView?.takeIf { it.isAvailable }?.getBitmap(64, 36) ?: continue
+            val frame = textureView?.takeIf { it.isAvailable }?.getBitmap(BAR_SAMPLE_W, BAR_SAMPLE_H) ?: continue
             val bars = measureBars(frame) ?: continue
-            // Dark scenes can look like bars, so keep the smallest bars seen across frames.
-            bestX = maxOf(bestX, bars.first)
-            bestY = maxOf(bestY, bars.second)
-            activeX = bestX
-            activeY = bestY
+            // Dark scenes can look like bars, so each side keeps the smallest bar seen.
+            val b = best?.let { Bars(minOf(it.top, bars.top), minOf(it.bottom, bars.bottom), minOf(it.left, bars.left), minOf(it.right, bars.right)) } ?: bars
+            best = b
+            activeX = 1f - b.left - b.right
+            activeY = 1f - b.top - b.bottom
+            activeShiftX = (b.left - b.right) / 2f
+            activeShiftY = (b.top - b.bottom) / 2f
         }
     }
 
@@ -208,6 +216,8 @@ fun Backdrop(
     val imageAlpha by animateFloatAsState(if (showing) 0f else 1f, tween(if (quick) 0 else if (showing) 600 else 250), label = "backdrop")
     val cropX by animateFloatAsState(activeX, tween(if (quick) 0 else 400), label = "cropX")
     val cropY by animateFloatAsState(activeY, tween(if (quick) 0 else 400), label = "cropY")
+    val shiftX by animateFloatAsState(activeShiftX, tween(if (quick) 0 else 400), label = "shiftX")
+    val shiftY by animateFloatAsState(activeShiftY, tween(if (quick) 0 else 400), label = "shiftY")
     val url = if (app.lowRam) app.plex.image(item?.backdropPath, 960, 540) else app.plex.image(item?.backdropPath, 1280, 720)
 
     BoxWithConstraints(modifier.clipToBounds().background(if (showing) Color.Black else Palette.Bg), contentAlignment = Alignment.Center) {
@@ -222,7 +232,10 @@ fun Backdrop(
                 AndroidView(
                     factory = { c -> TextureView(c).also { tv -> p.setVideoTextureView(tv); textureView = tv } },
                     // Hidden until it has a picture, so a stopped trailer never shows through.
-                    modifier = Modifier.requiredSize(viewWidth, viewHeight).alpha(if (showing) 1f else 0f),
+                    modifier = Modifier.requiredSize(viewWidth, viewHeight)
+                        // Centre the picture itself, not the frame, when its bars are uneven.
+                        .offset(-viewWidth * shiftX, -viewHeight * shiftY)
+                        .alpha(if (showing) 1f else 0f),
                 )
             }
         }
@@ -250,18 +263,37 @@ private fun switchToHls(p: ExoPlayer, session: TrailerSession) {
     p.prepare()
 }
 
+/** Burned-in black bars, each side as a share of the frame's width or height. */
+private class Bars(val top: Float, val bottom: Float, val left: Float, val right: Float)
+
+/** Size the frames are sampled at: fine enough that a bar is measured to about 1%. */
+private const val BAR_SAMPLE_W = 160
+private const val BAR_SAMPLE_H = 90
+
 /**
- * Finds black bars burned into a (small) frame. Returns the share of the width and of
- * the height that is picture, or null when the frame is too dark to judge.
+ * Finds black bars burned into a (small) frame, side by side, or null when the frame is
+ * too dark to judge. A row or column counts as bar when nearly all of it is near-black:
+ * re-encoded trailers (YouTube) have noisy, not quite black bars, sometimes with a small
+ * logo in them, and their bars are often thicker on one side than the other.
  */
-private fun measureBars(frame: Bitmap): Pair<Float, Float>? {
+private fun measureBars(frame: Bitmap): Bars? {
     val w = frame.width
     val h = frame.height
     val pixels = IntArray(w * h)
     frame.getPixels(pixels, 0, w, 0, 0, w, h)
     fun luma(c: Int) = (AndroidColor.red(c) * 3 + AndroidColor.green(c) * 6 + AndroidColor.blue(c)) / 10
-    fun darkRow(y: Int) = (0 until w).all { x -> luma(pixels[y * w + x]) < 30 }
-    fun darkColumn(x: Int) = (0 until h).all { y -> luma(pixels[y * w + x]) < 30 }
+    fun dark(count: Int, at: (Int) -> Int): Boolean {
+        var bright = 0
+        var sum = 0
+        for (i in 0 until count) {
+            val l = luma(at(i))
+            sum += l
+            if (l >= 40) bright++
+        }
+        return bright <= count / 16 && sum < count * 30
+    }
+    fun darkRow(y: Int) = dark(w) { x -> pixels[y * w + x] }
+    fun darkColumn(x: Int) = dark(h) { y -> pixels[y * w + x] }
 
     var top = 0
     while (top < h && darkRow(top)) top++
@@ -274,10 +306,14 @@ private fun measureBars(frame: Bitmap): Pair<Float, Float>? {
     while (right < w - left && darkColumn(w - 1 - right)) right++
     if (left + right >= w * 0.8f) return null
 
-    // Bars are symmetric; the smaller side is the safe measure. Never crop more than 30%.
-    val barY = minOf(top, bottom).toFloat() / h
-    val barX = minOf(left, right).toFloat() / w
-    return (1f - 2 * barX).coerceIn(0.7f, 1f) to (1f - 2 * barY).coerceIn(0.7f, 1f)
+    // One more line on each side with a bar covers the soft edge between bar and picture.
+    // No side crops more than 20%, and no more than 30% in all along either axis.
+    fun side(n: Int, of: Int) = if (n == 0) 0f else ((n + 1).toFloat() / of).coerceAtMost(0.2f)
+    var t = side(top, h); var b = side(bottom, h)
+    var l = side(left, w); var r = side(right, w)
+    if (t + b > 0.3f) { val k = 0.3f / (t + b); t *= k; b *= k }
+    if (l + r > 0.3f) { val k = 0.3f / (l + r); l *= k; r *= k }
+    return Bars(t, b, l, r)
 }
 
 @Composable
