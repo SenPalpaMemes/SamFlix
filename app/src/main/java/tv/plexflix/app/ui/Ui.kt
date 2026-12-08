@@ -419,9 +419,11 @@ val RowPadding = 10.dp
  * Scroll rule for remote navigation: put the newly selected item [lead] pixels from the
  * start of the list, instead of the default "scroll just enough to make it visible".
  */
-class PinSpec(private val lead: Float) : BringIntoViewSpec {
+class PinSpec(private val lead: () -> Float) : BringIntoViewSpec {
+    constructor(lead: Float) : this({ lead })
+
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-        val distance = offset - lead
+        val distance = offset - lead()
         return if (abs(distance) < 1f) 0f else distance
     }
 }

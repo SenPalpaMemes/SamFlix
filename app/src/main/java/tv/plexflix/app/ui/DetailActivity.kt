@@ -10,6 +10,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -715,10 +716,12 @@ private fun GridScreen(path: String, title: String) {
     // Rows scroll by exactly one row when the selection changes row, and not at all when
     // it moves sideways, so the grid never shuffles while moving left and right.
     val rowLead = with(LocalDensity.current) { 10.dp.toPx() }
-    val steady = remember(rowLead) { PinSpec(rowLead) }
+    val rowGap = with(LocalDensity.current) { 14.dp.toPx() }
+    // With the preview open above the selected row, the row sits under the panel instead.
+    var panelPx by remember { mutableFloatStateOf(0f) }
+    val steady = remember(rowLead) { PinSpec { if (panelPx > 0f) panelPx + rowGap + rowLead else rowLead } }
     val gridState = rememberLazyGridState()
     val focusManager = LocalFocusManager.current
-    val rowLeadPx = with(LocalDensity.current) { 14.dp.toPx() }
 
     // Preview: resting on a poster opens a panel above its row, between the rows, with the
     // title's artwork and then its trailer. Left and right along the row swap what the panel
@@ -742,6 +745,8 @@ private fun GridScreen(path: String, title: String) {
         panelAnim.animateTo(if (panelOpen) 1f else 0f, tween(if (app.lowRam) 0 else if (panelOpen) 480 else 200, easing = FastOutSlowInEasing))
     }
     val showPanel = panelRow >= 0 && (panelOpen || panelAnim.value > 0f)
+    var fullPanelPx by remember { mutableFloatStateOf(0f) }
+    panelPx = if (showPanel) fullPanelPx * panelAnim.value else 0f
     // Grid positions: the page title is the first entry, the panel sits just before its row.
     fun lazyIndex(i: Int): Int = 1 + i + if (showPanel && i >= panelRow * COLUMNS) 1 else 0
     LaunchedEffect(focusedIndex, previews) {
@@ -756,7 +761,7 @@ private fun GridScreen(path: String, title: String) {
         withFrameNanos { }
         // The panel opens at the top of the screen and pushes its row down beneath it.
         panelOpen = true
-        gridState.animateScrollToItem(1 + row * COLUMNS, -rowLeadPx.toInt())
+        gridState.animateScrollToItem(1 + row * COLUMNS, -rowLead.toInt())
     }
     BackHandler(enabled = panelOpen) { panelOpen = false }
 
@@ -805,7 +810,8 @@ private fun GridScreen(path: String, title: String) {
             // the selected poster's grow): about two thirds of it on a 16:9 TV.
             val gridWidth = maxWidth - (if (letters.size > 1) 34.dp else 0.dp) - Gutter - 12.dp
             val rowHeight = (gridWidth - 12.dp * (COLUMNS - 1)) / COLUMNS * 1.5f
-            val panelHeight = (maxHeight - rowHeight * 1.04f - 14.dp * 2 - 10.dp).coerceIn(maxHeight * 0.45f, maxHeight * 0.75f)
+            val panelHeight = (maxHeight - rowHeight * 1.04f - 14.dp - 10.dp * 2).coerceIn(maxHeight * 0.45f, maxHeight * 0.75f)
+            fullPanelPx = with(LocalDensity.current) { panelHeight.toPx() }
 
             val poster: @Composable (Int) -> Unit = { i ->
                 val item = pages[i / PAGE]?.getOrNull(i % PAGE)
