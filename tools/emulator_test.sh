@@ -90,6 +90,7 @@ key DPAD_RIGHT; sleep 3; key DPAD_DOWN; sleep 1; shot 10-movies-tab-all-button
 key DPAD_LEFT; sleep 1; key DPAD_CENTER; sleep 2; shot 11-all-movies
 sleep 2; shot 11a0-preview-opening
 sleep 6; shot 11a-preview-trailer
+sleep 8; shot 11a1-text-faded
 key DPAD_RIGHT; sleep 1; shot 11a2-preview-next-poster
 key DPAD_DOWN; sleep 7; shot 11a3-down-reopens-above-next-row
 # Row one: title 5 has only an online trailer, title 6 none (artwork only).

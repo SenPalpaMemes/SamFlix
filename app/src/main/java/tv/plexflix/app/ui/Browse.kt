@@ -136,6 +136,7 @@ fun BrowseScreen(
     // the rows shrink to a strip. Moving the selection brings the normal layout back.
     val expand by animateFloatAsState(if (trailerPlaying) 1f else 0f, tween(if (app.lowRam) 0 else if (trailerPlaying) 500 else 220), label = "expand")
     DisposableEffect(Unit) { onDispose { trailerPlaying = false } }
+    val textAlpha = trailerTextAlpha(trailerPlaying)
 
     // The selected row is always pinned directly under the banner.
     val pinPx = with(LocalDensity.current) { (RowTitleHeight + RowPadding).toPx() }
@@ -195,6 +196,7 @@ fun BrowseScreen(
                 shownItem?.let { item ->
                     Column(
                         Modifier.align(Alignment.BottomStart)
+                            .alpha(textAlpha)
                             .padding(start = Gutter - 10.dp, bottom = 6.dp)
                             .fillMaxWidth(0.48f)
                             .padding(horizontal = 10.dp, vertical = 8.dp)

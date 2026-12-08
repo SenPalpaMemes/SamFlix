@@ -323,9 +323,10 @@ private fun DetailsScreen(ratingKey: String, initialSeason: String?, initialEpis
             )
         )
 
+        val textAlpha = trailerTextAlpha(trailerPlaying)
         CompositionLocalProvider(LocalTextOverVideo provides (light && expand > 0.5f)) {
         Column(Modifier.fillMaxSize().padding(top = 30.dp, bottom = 16.dp)) {
-            Column(Modifier.padding(horizontal = Gutter).fillMaxWidth(0.46f)) {
+            Column(Modifier.padding(horizontal = Gutter).fillMaxWidth(0.46f).alpha(textAlpha)) {
                 T(d.title, size = 30.sp, weight = FontWeight.Bold, maxLines = 2, lineHeight = 34.sp)
                 // Show pages describe the highlighted episode, as Netflix does.
                 val ep = if (isShow) highlighted ?: target else null
@@ -923,6 +924,8 @@ private const val PREVIEW_DELAY_MS = 1200L
  */
 @Composable
 private fun PreviewPanel(item: PlexItem?, trailerActive: Boolean, height: Dp, open: Float) {
+    var playing by remember { mutableStateOf(false) }
+    val textAlpha = trailerTextAlpha(playing)
     Box(
         Modifier.fillMaxWidth().height(height * open).clipToBounds()
     ) {
@@ -933,6 +936,7 @@ private fun PreviewPanel(item: PlexItem?, trailerActive: Boolean, height: Dp, op
             Backdrop(
                 item, trailerActive && item?.type in setOf("movie", "show"),
                 Modifier.align(Alignment.CenterEnd).fillMaxHeight().aspectRatio(16f / 9f, matchHeightConstraintsFirst = true),
+                onPlaying = { playing = it },
             )
             // The picture fades into the panel on its left, where the details sit.
             BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -944,7 +948,7 @@ private fun PreviewPanel(item: PlexItem?, trailerActive: Boolean, height: Dp, op
                 )
             }
             item?.let {
-                Column(Modifier.align(Alignment.CenterStart).padding(horizontal = 24.dp).fillMaxWidth(0.4f)) {
+                Column(Modifier.align(Alignment.CenterStart).padding(horizontal = 24.dp).fillMaxWidth(0.4f).alpha(textAlpha)) {
                     T(it.displayTitle, size = 26.sp, color = Palette.Ink, weight = FontWeight.Bold, maxLines = 2, lineHeight = 30.sp)
                     Spacer(Modifier.height(6.dp))
                     T(it.metaLine, size = 13.sp, color = Palette.Dim, maxLines = 1)

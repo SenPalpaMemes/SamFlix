@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.abs
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -557,3 +558,30 @@ fun BlossomBranch(modifier: Modifier = Modifier) {
         falling(pt(0.33f, 90f), -20f, 3.8f)
     }
 }
+
+
+/**
+ * How visible the text over a trailer is: full at first, then, a few seconds into the
+ * trailer, eased down so the picture takes over. Back to full as soon as it stops.
+ */
+@Composable
+fun trailerTextAlpha(playing: Boolean): Float {
+    var dimmed by remember { mutableStateOf(false) }
+    LaunchedEffect(playing) {
+        dimmed = false
+        if (playing) {
+            kotlinx.coroutines.delay(TRAILER_TEXT_FADE_AFTER_MS)
+            dimmed = true
+        }
+    }
+    val alpha by animateFloatAsState(
+        if (dimmed) TRAILER_TEXT_DIM else 1f,
+        tween(if (dimmed) 1500 else 250),
+        label = "trailerText",
+    )
+    return alpha
+}
+
+/** When, into a playing trailer, the text over it fades, and how far. */
+const val TRAILER_TEXT_FADE_AFTER_MS = 6000L
+const val TRAILER_TEXT_DIM = 0.35f
