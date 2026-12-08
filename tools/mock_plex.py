@@ -31,10 +31,19 @@ def movie(i, full=False, offset=0):
         m["Genre"] = [{"tag": "Drama"}, {"tag": "Mystery"}]
         m["Role"] = [{"tag": "Ada Reyes"}, {"tag": "Tom Okafor"}, {"tag": "Mina Park"}]
         m["Media"] = [media(i)]
-        m["Extras"] = {"size": 1, "Metadata": [{"ratingKey": "9001", "key": "/library/metadata/9001", "type": "clip",
-                       "title": "Trailer", "extraType": 1, "subtype": "trailer",
-                       "Media": [{"Part": [{"key": "/library/parts/9001/1/trailer.mp4"}]}]}]}
+        # Trailers: local files (with a Part file path) for most titles. Title 5 only has an
+        # online (Plex Pass) one, title 6 none at all, and the 4K title 9 an online one while
+        # its HD copy (title 3) has a local file, which must win.
+        if i == 5: m["Extras"] = trailer_extras(9005, local=False)
+        elif i == 9: m["Extras"] = trailer_extras(9909, local=False)
+        elif i != 6: m["Extras"] = trailer_extras(9000 + i, local=True)
     return m
+
+def trailer_extras(rk, local):
+    part = {"key": f"/library/parts/{rk}/1/trailer.mp4"}
+    if local: part["file"] = f"/media/trailers/{rk}-trailer.mp4"
+    return {"size": 1, "Metadata": [{"ratingKey": str(rk), "key": f"/library/metadata/{rk}", "type": "clip",
+            "title": "Trailer", "extraType": 1, "subtype": "trailer", "Media": [{"Part": [part]}]}]}
 
 BIG = 400 * 1024 * 1024  # title 9's file: large and slow, to test background downloads
 
@@ -296,9 +305,14 @@ class H(BaseHTTPRequestHandler):
                     return self.js({"Metadata": [{"ratingKey": str(100 + s), "type": "season", "title": f"Season {s}", "index": s,
                                                   "parentRatingKey": "100", "thumb": "/library/metadata/100/thumb/1"} for s in (1, 2)]})
                 return self.js({"Metadata": [episode(rk - 100, n, offset=12000 if n == 2 else 0) for n in (1, 2, 3)]})
+            # The show's own copy has no trailer (like a 4K TV library); its other copy (200)
+            # has a local one, which the show and its episodes must borrow.
             if rk == 100:
                 full = dict(SHOW); full["OnDeck"] = {"Metadata": episode(1, 2, offset=12000)}
-                full["Extras"] = movie(1, True)["Extras"]; return self.js({"Metadata": [full]})
+                return self.js({"Metadata": [full]})
+            if rk == 200:
+                other = dict(SHOW); other["ratingKey"] = "200"; other["librarySectionTitle"] = "4K TV Shows"
+                other["Extras"] = trailer_extras(9200, local=True); return self.js({"Metadata": [other]})
             if rk >= 1000: return self.js({"Metadata": [episode((rk - 1000) // 10, rk % 10, full=True, offset=12000 if rk % 10 == 2 else 0)]})
             return self.js({"Metadata": [movie(rk, True, 9000 if rk == 3 else 0)]})
         if p == "/photo/:/transcode":

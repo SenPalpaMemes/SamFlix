@@ -845,6 +845,11 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
     /**
      * Trailer for a title from the server's own extras (Plex Pass trailers or local
      * "-trailer" files). Episodes and seasons use their show's trailer.
+     *
+     * Local trailers win over online ones, across all copies of the title (a 4K copy in
+     * its own library usually has none of its own), in this order: a local trailer on the
+     * title, a local one on another copy, an online one on the title, an online one on
+     * another copy. Other copies are only looked up when the title has no local trailer.
      */
     suspend fun trailerFor(item: PlexItem): Trailer? {
         val key = when (item.type) {
@@ -856,16 +861,18 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
         if (key.isEmpty()) return null
         if (trailerCache.containsKey(key)) return trailerCache[key]
         val found = try {
-            var extra = (if (item.ratingKey == key && item.extras.isNotEmpty()) item else metadata(key))?.trailer
-            // A 4K copy in its own library usually has no trailer of its own: borrow the
-            // one from another copy of the same film (e.g. the 1080p version).
-            if (extra == null && item.type == "movie") {
-                val full = if (item.guid.isNotEmpty()) item else metadata(key)
-                for (other in full?.let { editions(it) }.orEmpty()) {
-                    if (other.ratingKey == key) continue
-                    extra = metadata(other.ratingKey)?.trailer
-                    if (extra != null) break
-                }
+            // For episodes and seasons [key] is the show, so look at the show's own metadata.
+            val own = if (item.ratingKey == key && item.extras.isNotEmpty()) item else metadata(key)
+            val ownTrailers = own?.trailers.orEmpty()
+            var extra = ownTrailers.firstOrNull { it.isLocalExtra }
+            if (extra == null) {
+                val full = if (item.ratingKey == key && item.guid.isNotEmpty()) item else own?.takeIf { it.guid.isNotEmpty() } ?: metadata(key)
+                val otherTrailers = full?.let { editions(it) }.orEmpty()
+                    .filter { it.ratingKey != key }
+                    .flatMap { other -> metadata(other.ratingKey)?.trailers.orEmpty() }
+                extra = otherTrailers.firstOrNull { it.isLocalExtra }
+                    ?: ownTrailers.firstOrNull()
+                    ?: otherTrailers.firstOrNull()
             }
             val part = extra?.media?.firstOrNull()?.parts?.firstOrNull()?.key
             if (extra == null || part.isNullOrEmpty()) null

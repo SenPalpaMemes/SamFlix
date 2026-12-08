@@ -54,7 +54,8 @@ fun normLanguage(tag: String?): String {
     return base
 }
 
-data class PlexPart(val id: String, val key: String, val size: Long, val streams: List<PlexStream>)
+/** [file] is the path on the server; empty for online extras (Plex Pass trailers). */
+data class PlexPart(val id: String, val key: String, val size: Long, val streams: List<PlexStream>, val file: String = "")
 
 data class PlexMedia(
     val videoResolution: String,
@@ -135,7 +136,12 @@ data class PlexItem(
     val episodeLabel get() = if (isEpisode) "S$parentIndex:E$index" else ""
     val watched get() = if (type == "show" || type == "season") leafCount > 0 && viewedLeafCount >= leafCount else viewCount > 0
     val progress get() = if (duration > 0 && viewOffset > 0) (viewOffset.toFloat() / duration).coerceIn(0f, 1f) else 0f
-    val trailer get() = extras.firstOrNull { it.extraType == 1 || it.subtype == "trailer" }
+    /** This title's trailer extras, local files and online (Plex Pass) ones alike. */
+    val trailers get() = extras.filter { it.extraType == 1 || it.subtype == "trailer" }
+    /** The trailer to show for this title alone: a local file first, else an online one. */
+    val trailer get() = trailers.firstOrNull { it.isLocalExtra } ?: trailers.firstOrNull()
+    /** An extra stored as a file on the server, rather than streamed from Plex online. */
+    val isLocalExtra get() = media.any { md -> md.parts.any { it.file.isNotEmpty() } }
 
     val metaLine: String
         get() {
@@ -416,7 +422,7 @@ fun parseItem(o: JSONObject): PlexItem {
                 videoCodec = m.str("videoCodec"),
                 aspectRatio = m.optDouble("aspectRatio", 0.0).toFloat().let { if (it.isNaN()) 0f else it },
                 parts = m.optJSONArray("Part").mapObjects { p ->
-                    PlexPart(p.str("id"), p.str("key"), p.optLong("size"), p.optJSONArray("Stream").mapObjects(::parseStream))
+                    PlexPart(p.str("id"), p.str("key"), p.optLong("size"), p.optJSONArray("Stream").mapObjects(::parseStream), p.str("file"))
                 },
             )
         },

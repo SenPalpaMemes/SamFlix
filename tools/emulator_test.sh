@@ -91,8 +91,10 @@ key DPAD_LEFT; sleep 1; key DPAD_CENTER; sleep 2; shot 11-all-movies
 sleep 2; shot 11a0-preview-opening
 sleep 6; shot 11a-preview-trailer
 key DPAD_RIGHT; sleep 1; shot 11a2-preview-next-poster
-key DPAD_DOWN; sleep 3; shot 11a3-down-reopens-above-next-row
-key DPAD_UP; sleep 1
+key DPAD_DOWN; sleep 7; shot 11a3-down-reopens-above-next-row
+# Row one: title 5 has only an online trailer, title 6 none (artwork only).
+key DPAD_UP; sleep 1; key DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT; sleep 7; shot 11c-online-only-trailer
+key DPAD_RIGHT; sleep 7; shot 11d-no-trailer-artwork-only
 key DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_DOWN DPAD_CENTER; sleep 3; shot 11b-letter-jump
 back_until $MAIN; sleep 1
 key DPAD_UP DPAD_RIGHT DPAD_RIGHT; sleep 4; shot 12-kids-tab
@@ -366,9 +368,19 @@ adb shell monkey -p tv.plexflix.app -s 4242 --throttle 120 --ignore-crashes --ig
 shot 32-after-stress
 logs stress 60
 
+# ------------------------------------------------------------------ trailers
+# Which trailer files the app fetched: local trailers win over online ones across copies.
+echo "===== TRAILERS"
+fetched() { grep -q "GET /library/parts/$1/" mock.log; }
+check() { if eval "$2"; then echo "TRAILER OK: $1"; else echo "TRAILER FAIL: $1"; echo "TRAILER FAIL: $1" >> /tmp/crashes.log; fi; }
+check "show without a trailer plays its other copy's local trailer" "fetched 9200"
+check "4K film plays the HD copy's local trailer" "fetched 9003"
+check "4K film's own online trailer is not used" "! fetched 9909"
+check "title with only an online trailer plays it" "fetched 9005"
+
 # ------------------------------------------------------------------ summary
 echo "===== CRASHES AND FREEZES"
 if [ -s /tmp/crashes.log ]; then cat /tmp/crashes.log; else echo "none"; fi
 echo "(StrictMode reports are summarised by the workflow, with names restored)"
-grep -q "FATAL EXCEPTION\|ANR in" /tmp/crashes.log && exit 1
+grep -q "FATAL EXCEPTION\|ANR in\|TRAILER FAIL" /tmp/crashes.log && exit 1
 exit 0
