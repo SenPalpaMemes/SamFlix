@@ -50,7 +50,7 @@ import tv.plexflix.app.data.PlexItem
 private const val TRAILER_DELAY_MS = 3000L
 
 /** The trailer starts loading this long before it is due, so it can appear on time. */
-private const val TRAILER_PREBUFFER_MS = 1800L
+private const val TRAILER_PREBUFFER_MS = 2400L
 
 /** If no picture has appeared this long after a trailer was due, try the server's converted stream. */
 private const val FIRST_FRAME_TIMEOUT_MS = 3500L
@@ -62,6 +62,8 @@ private class TrailerSession {
     var triedHls = false
     var firstFrame = false
     var knownAspect = false
+    /** The bar crop was decided before the trailer was shown. */
+    var framed = false
 }
 
 /**
@@ -91,6 +93,9 @@ fun Backdrop(
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var showing by remember { mutableStateOf(false) }
     val revealed = showing
+    // While the trailer is loading (paused, under the artwork), a few of its frames are
+    // looked at to work out the bar crop, so it appears already framed.
+    var measuring by remember { mutableStateOf(false) }
     var aspect by remember { mutableFloatStateOf(16f / 9f) }
     // Share of the video's width and height that is picture rather than burned-in bars.
     var activeX by remember { mutableFloatStateOf(1f) }
@@ -164,6 +169,7 @@ fun Backdrop(
         session.triedHls = false
         session.firstFrame = false
         session.knownAspect = false
+        session.framed = false
         aspect = if (trailer.aspect > 0.5f) trailer.aspect else 16f / 9f
         activeX = 1f
         activeY = 1f
@@ -174,7 +180,44 @@ fun Backdrop(
         p.playWhenReady = false
         p.prepare()
 
-        delay(TRAILER_PREBUFFER_MS)
+        // Frame it before it shows: while paused, step through a few moments near the start
+        // (already buffered, so this is quick), measure the bars on each, then go back to
+        // the beginning. Whatever time is left of the prebuffer is waited out as before.
+        val due = System.currentTimeMillis() + TRAILER_PREBUFFER_MS
+        fun left() = due - System.currentTimeMillis()
+        suspend fun ready(): Boolean {
+            while (p.playbackState != Player.STATE_READY && left() > 150) delay(40)
+            return p.playbackState == Player.STATE_READY
+        }
+        measuring = true
+        try {
+            if (ready()) {
+                val samples = ArrayList<Bars>()
+                val length = p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+                for (at in longArrayOf(0, 1200, 2400, 3800)) {
+                    if (at > length - 500 || left() < 300) break
+                    if (at > 0) p.seekTo(at)
+                    delay(60)
+                    if (!ready()) break
+                    delay(140) // the frame at the new position reaches the screen
+                    val frame = textureView?.takeIf { it.isAvailable }?.getBitmap(BAR_SAMPLE_W, BAR_SAMPLE_H) ?: continue
+                    samples += measureBars(frame) ?: continue
+                }
+                if (samples.size >= 2) {
+                    val b = Bars(samples.minOf { it.top }, samples.minOf { it.bottom }, samples.minOf { it.left }, samples.minOf { it.right })
+                    activeX = 1f - b.left - b.right
+                    activeY = 1f - b.top - b.bottom
+                    activeShiftX = (b.left - b.right) / 2f
+                    activeShiftY = (b.top - b.bottom) / 2f
+                    session.framed = true
+                }
+                Log.i("SamFlix", "Trailer framing for ${item.title}: ${samples.size} frames measured before it showed${if (session.framed) "" else " (framed once it plays)"}")
+                if (p.currentPosition > 0) p.seekTo(0)
+            }
+        } finally {
+            measuring = false
+        }
+        delay(left().coerceAtLeast(0))
         p.playWhenReady = true
         if (session.firstFrame) showing = true
 
@@ -191,7 +234,8 @@ fun Backdrop(
     // as dark scenes came and went. The trailer shows (picture and sound together) at once;
     // the crop settles within about a second. Each side keeps the smallest bar seen.
     LaunchedEffect(sessionId, showing) {
-        if (!showing) return@LaunchedEffect
+        // Usually decided before it showed; this is for trailers that open on black.
+        if (!showing || session.framed) return@LaunchedEffect
         val samples = ArrayList<Bars>()
         for (wait in longArrayOf(250, 300, 350, 1000, 1000, 1500, 2000, 2500, 3000)) {
             delay(wait)
@@ -218,10 +262,10 @@ fun Backdrop(
 
     val quick = app.lowRam
     val imageAlpha by animateFloatAsState(if (revealed) 0f else 1f, tween(if (quick) 0 else if (revealed) 600 else 250), label = "backdrop")
-    val cropX by animateFloatAsState(activeX, tween(if (quick) 0 else 400), label = "cropX")
-    val cropY by animateFloatAsState(activeY, tween(if (quick) 0 else 400), label = "cropY")
-    val shiftX by animateFloatAsState(activeShiftX, tween(if (quick) 0 else 400), label = "shiftX")
-    val shiftY by animateFloatAsState(activeShiftY, tween(if (quick) 0 else 400), label = "shiftY")
+    val cropX by animateFloatAsState(activeX, tween(if (quick || !showing) 0 else 400), label = "cropX")
+    val cropY by animateFloatAsState(activeY, tween(if (quick || !showing) 0 else 400), label = "cropY")
+    val shiftX by animateFloatAsState(activeShiftX, tween(if (quick || !showing) 0 else 400), label = "shiftX")
+    val shiftY by animateFloatAsState(activeShiftY, tween(if (quick || !showing) 0 else 400), label = "shiftY")
     val url = if (app.lowRam) app.plex.image(item?.backdropPath, 960, 540) else app.plex.image(item?.backdropPath, 1280, 720)
 
     BoxWithConstraints(modifier.clipToBounds().background(if (revealed) Color.Black else Palette.Bg), contentAlignment = Alignment.Center) {
@@ -239,9 +283,8 @@ fun Backdrop(
                     modifier = Modifier.requiredSize(viewWidth, viewHeight)
                         // Centre the picture itself, not the frame, when its bars are uneven.
                         .offset(-viewWidth * shiftX, -viewHeight * shiftY)
-                        // Drawn (under the artwork) as soon as it has a picture, so its frames can
-                        // be measured before it is revealed.
-                        .alpha(if (showing) 1f else 0f),
+                        // Also drawn (under the artwork) while its frames are measured.
+                        .alpha(if (showing || measuring) 1f else 0f),
                 )
             }
         }
