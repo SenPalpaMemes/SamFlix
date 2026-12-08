@@ -720,7 +720,7 @@ private fun GridScreen(path: String, title: String) {
     val focusManager = LocalFocusManager.current
     val rowLeadPx = with(LocalDensity.current) { 14.dp.toPx() }
 
-    // Preview: resting on a poster opens a panel under its row, between the rows, with the
+    // Preview: resting on a poster opens a panel above its row, between the rows, with the
     // title's artwork and then its trailer. Left and right along the row swap what the panel
     // shows; up and down close it and carry on through the grid; BACK closes it.
     var resumed by remember { mutableStateOf(true) }
@@ -742,8 +742,8 @@ private fun GridScreen(path: String, title: String) {
         panelAnim.animateTo(if (panelOpen) 1f else 0f, tween(if (app.lowRam) 0 else if (panelOpen) 480 else 200, easing = FastOutSlowInEasing))
     }
     val showPanel = panelRow >= 0 && (panelOpen || panelAnim.value > 0f)
-    // Grid positions: the page title is the first entry, the panel sits after its row.
-    fun lazyIndex(i: Int): Int = 1 + i + if (showPanel && i >= (panelRow + 1) * COLUMNS) 1 else 0
+    // Grid positions: the page title is the first entry, the panel sits just before its row.
+    fun lazyIndex(i: Int): Int = 1 + i + if (showPanel && i >= panelRow * COLUMNS) 1 else 0
     LaunchedEffect(focusedIndex, previews) {
         if (focusedIndex < 0 || !previews) { panelOpen = false; return@LaunchedEffect }
         val row = focusedIndex / COLUMNS
@@ -753,8 +753,9 @@ private fun GridScreen(path: String, title: String) {
         snapshotFlow { panelAnim.value }.first { it == 0f }
         if (pages[focusedIndex / PAGE]?.getOrNull(focusedIndex % PAGE)?.type !in setOf("movie", "show")) return@LaunchedEffect
         panelRow = row
-        panelOpen = true
         withFrameNanos { }
+        // The panel opens at the top of the screen and pushes its row down beneath it.
+        panelOpen = true
         gridState.animateScrollToItem(1 + row * COLUMNS, -rowLeadPx.toInt())
     }
     BackHandler(enabled = panelOpen) { panelOpen = false }
@@ -800,11 +801,11 @@ private fun GridScreen(path: String, title: String) {
             T("Nothing here yet.", Modifier.padding(start = Gutter), color = Palette.Dim)
         }
         else -> BoxWithConstraints(Modifier.fillMaxSize()) {
-            // The panel takes what's left of the screen under one row of posters: about two
-            // thirds of it on a 16:9 TV.
+            // The panel takes what's left of the screen above one row of posters (with room for
+            // the selected poster's grow): about two thirds of it on a 16:9 TV.
             val gridWidth = maxWidth - (if (letters.size > 1) 34.dp else 0.dp) - Gutter - 12.dp
             val rowHeight = (gridWidth - 12.dp * (COLUMNS - 1)) / COLUMNS * 1.5f
-            val panelHeight = (maxHeight - rowHeight - 10.dp - 14.dp * 2 - 6.dp).coerceIn(maxHeight * 0.45f, maxHeight * 0.75f)
+            val panelHeight = (maxHeight - rowHeight * 1.04f - 14.dp * 2 - 10.dp).coerceIn(maxHeight * 0.45f, maxHeight * 0.75f)
 
             val poster: @Composable (Int) -> Unit = { i ->
                 val item = pages[i / PAGE]?.getOrNull(i % PAGE)
@@ -842,18 +843,18 @@ private fun GridScreen(path: String, title: String) {
                     modifier = Modifier.weight(1f).onPreviewKeyEvent { e ->
                         if (e.type != KeyEventType.KeyDown || !showPanel) return@onPreviewKeyEvent false
                         when (e.key) {
-                            // Down from the row above the panel: close it at once, then move,
-                            // so the selection lands on the next row instead of past the panel.
-                            Key.DirectionDown -> if (focusedIndex / COLUMNS == panelRow) {
+                            // Up or down from the row under the panel: close it at once, then
+                            // move, so the selection lands on the neighbouring row.
+                            Key.DirectionDown, Key.DirectionUp -> if (focusedIndex / COLUMNS == panelRow) {
+                                val dir = if (e.key == Key.DirectionUp) FocusDirection.Up else FocusDirection.Down
                                 panelOpen = false
                                 scope.launch {
                                     panelAnim.snapTo(0f)
                                     withFrameNanos { }
-                                    focusManager.moveFocus(FocusDirection.Down)
+                                    focusManager.moveFocus(dir)
                                 }
                                 true
-                            } else false
-                            Key.DirectionUp -> { panelOpen = false; false }
+                            } else { panelOpen = false; false }
                             else -> false
                         }
                     },
@@ -864,7 +865,7 @@ private fun GridScreen(path: String, title: String) {
                     item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
                         T(title, Modifier.padding(top = 26.dp), size = 24.sp, weight = FontWeight.Bold, maxLines = 1)
                     }
-                    val split = if (showPanel) minOf((panelRow + 1) * COLUMNS, count) else count
+                    val split = if (showPanel) minOf(panelRow * COLUMNS, count) else count
                     items(count = split, key = { it }) { i -> poster(i) }
                     if (showPanel) item(key = "preview", span = { GridItemSpan(maxLineSpan) }) {
                         PreviewPanel(shownItem, previews && panelOpen, panelHeight, panelAnim.value)
