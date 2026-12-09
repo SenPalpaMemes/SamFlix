@@ -38,7 +38,7 @@ on **Amazon Fire TV** (Fire TV Stick, Fire TV Cube and Fire TV smart TVs).
 
 SamFlix is made just for SamFlix, not for an app store. It has a number of features the
 Google Play Store won't approve, such as its specialised HDR and Dolby Vision handling
-and installing its own updates directly from Sam, and hosting it on GitHub means it can get new features and fixes the same day
+and installing its own updates directly from GitHub, and hosting it on GitHub means it can get new features and fixes the same day
 instead of waiting for Google's or Amazon's app store process.
 
 So it's installed with a free app called **Downloader** instead. It takes about 10
