@@ -91,7 +91,7 @@ key DPAD_LEFT; sleep 1; key DPAD_CENTER; sleep 2; shot 11-all-movies
 sleep 2; shot 11a0-preview-opening
 sleep 6; shot 11a-preview-trailer
 sleep 8; shot 11a1-text-faded
-key DPAD_RIGHT; sleep 1; shot 11a2-preview-next-poster
+key DPAD_RIGHT; sleep 7; shot 11a2-preview-next-poster
 key DPAD_DOWN; sleep 7; shot 11a3-down-reopens-above-next-row
 # Row one: title 5 has only an online trailer, title 6 none (artwork only).
 key DPAD_UP; sleep 1; key DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT; sleep 7; shot 11c-online-only-trailer
@@ -453,12 +453,14 @@ logs stress 60
 # ------------------------------------------------------------------ trailers
 # Which trailer files the app fetched: local trailers win over online ones across copies.
 echo "===== TRAILERS"
-fetched() { grep -q "GET /library/parts/$1/" mock.log; }
+fetched() { grep -q "GET /\(library/parts\|services/iva/assets\)/$1/" mock.log; }
 check() { if eval "$2"; then echo "TRAILER OK: $1"; else echo "TRAILER FAIL: $1"; echo "TRAILER FAIL: $1" >> /tmp/crashes.log; fi; }
 check "show without a trailer plays its other copy's local trailer" "fetched 9200"
 check "4K film plays the HD copy's local trailer" "fetched 9003"
 check "4K film's own online trailer is not used" "! fetched 9909"
 check "title with only an online trailer plays it" "fetched 9005"
+check "local trailer chosen over the title's own online one listed first" "fetched 9002"
+check "...and that online one isn't used" "! fetched 9802"
 
 # ------------------------------------------------------------------ summary
 echo "===== CRASHES AND FREEZES"

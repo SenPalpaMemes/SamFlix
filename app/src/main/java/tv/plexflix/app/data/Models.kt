@@ -140,8 +140,18 @@ data class PlexItem(
     val trailers get() = extras.filter { it.extraType == 1 || it.subtype == "trailer" }
     /** The trailer to show for this title alone: a local file first, else an online one. */
     val trailer get() = trailers.firstOrNull { it.isLocalExtra } ?: trailers.firstOrNull()
-    /** An extra stored as a file on the server, rather than streamed from Plex online. */
-    val isLocalExtra get() = media.any { md -> md.parts.any { it.file.isNotEmpty() } }
+    /**
+     * An extra stored as a file on the server, rather than streamed from Plex online.
+     * The server doesn't always list a file path for extras inside a title's metadata, so
+     * this also goes by where the video is served from: local files come from the server's
+     * own /library/parts/, online trailers from Plex's video service (guid "iva://").
+     */
+    val isLocalExtra: Boolean
+        get() {
+            if (guid.startsWith("iva://")) return false
+            if (guid.startsWith("local://") || guid.startsWith("file://")) return true
+            return media.any { md -> md.parts.any { it.file.isNotEmpty() || it.key.startsWith("/library/parts/") } }
+        }
 
     val metaLine: String
         get() {

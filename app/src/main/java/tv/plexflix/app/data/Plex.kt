@@ -174,6 +174,15 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
 
     private var sectionCache: List<Section>? = null
     private val trailerCache = HashMap<String, Trailer?>()
+
+    /** A title's full list of extras (trailers, featurettes…), or empty if it can't be read. */
+    private suspend fun extrasOf(ratingKey: String): List<PlexItem> = try {
+        parseItems(container("/library/metadata/$ratingKey/extras"))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        emptyList()
+    }
     private var accountNames: Map<Int, String>? = null
 
     fun resetCaches() {
@@ -863,18 +872,28 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
         val found = try {
             // For episodes and seasons [key] is the show, so look at the show's own metadata.
             val own = if (item.ratingKey == key && item.extras.isNotEmpty()) item else metadata(key)
-            val ownTrailers = own?.trailers.orEmpty()
+            var ownTrailers = own?.trailers.orEmpty()
+            // The title's metadata can carry a short list of extras; the full list says for
+            // sure whether one of its trailers is a local file.
+            if (ownTrailers.none { it.isLocalExtra }) {
+                val all = extrasOf(key).filter { it.extraType == 1 || it.subtype == "trailer" }
+                if (all.isNotEmpty()) ownTrailers = all
+            }
             var extra = ownTrailers.firstOrNull { it.isLocalExtra }
             if (extra == null) {
                 val full = if (item.ratingKey == key && item.guid.isNotEmpty()) item else own?.takeIf { it.guid.isNotEmpty() } ?: metadata(key)
                 val otherTrailers = full?.let { editions(it) }.orEmpty()
                     .filter { it.ratingKey != key }
-                    .flatMap { other -> metadata(other.ratingKey)?.trailers.orEmpty() }
+                    .flatMap { other ->
+                        metadata(other.ratingKey)?.trailers.orEmpty().takeIf { t -> t.any { it.isLocalExtra } }
+                            ?: extrasOf(other.ratingKey).filter { it.extraType == 1 || it.subtype == "trailer" }
+                    }
                 extra = otherTrailers.firstOrNull { it.isLocalExtra }
                     ?: ownTrailers.firstOrNull()
                     ?: otherTrailers.firstOrNull()
             }
             val part = extra?.media?.firstOrNull()?.parts?.firstOrNull()?.key
+            Log.i("SamFlix", "Trailer for ${item.title}: " + (extra?.let { "${if (it.isLocalExtra) "local" else "online"} \"${it.title}\" (${it.ratingKey}${if (it in ownTrailers) "" else ", from another copy"})" } ?: "none"))
             if (extra == null || part.isNullOrEmpty()) null
             else Trailer(
                 directUrl = partUrl(part),

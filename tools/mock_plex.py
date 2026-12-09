@@ -36,16 +36,30 @@ def movie(i, full=False, offset=0):
         # its HD copy (title 3) has a local file, which must win.
         if i == 5: m["Extras"] = trailer_extras(9005, local=False)
         elif i == 9: m["Extras"] = trailer_extras(9909, local=False)
+        # Title 2 has Plex's online trailer listed first and a local one after it.
+        elif i == 2: m["Extras"] = merge_extras(trailer_extras(9802, local=False), trailer_extras(9002, local=True))
         elif i != 6: m["Extras"] = trailer_extras(9000 + i, local=True)
     return m
 
 COLOURED = '<font color="#ff2020">RED RED RED</font> <font color="#20e020">GREEN GREEN</font> <font color="#2060ff">BLUE BLUE</font>'
 
-def trailer_extras(rk, local):
-    part = {"key": f"/library/parts/{rk}/1/trailer.mp4"}
-    if local: part["file"] = f"/media/trailers/{rk}-trailer.mp4"
-    return {"size": 1, "Metadata": [{"ratingKey": str(rk), "key": f"/library/metadata/{rk}", "type": "clip",
+def trailer_extras(rk, local, with_file=False):
+    """As the server lists them inside a title's metadata: local trailers are served from
+    /library/parts/ (the file path only in the full extras list, with_file); Plex's online
+    ones from its video service, with an iva:// guid."""
+    if local:
+        part = {"key": f"/library/parts/{rk}/1/trailer.mp4"}
+        if with_file: part["file"] = f"/media/trailers/{rk}-trailer.mp4"
+        guid = f"local://{rk}"
+    else:
+        part = {"key": f"/services/iva/assets/{rk}/video.mp4"}
+        guid = f"iva://api.internetvideoarchive.com/2.0/DataService/VideoAssets({rk})"
+    return {"size": 1, "Metadata": [{"ratingKey": str(rk), "key": f"/library/metadata/{rk}", "type": "clip", "guid": guid,
             "title": "Trailer", "extraType": 1, "subtype": "trailer", "Media": [{"Part": [part]}]}]}
+
+def merge_extras(*lists):
+    items = [m for l in lists for m in l["Metadata"]]
+    return {"size": len(items), "Metadata": items}
 
 BIG = 400 * 1024 * 1024  # title 9's file: large and slow, to test background downloads
 
@@ -298,6 +312,17 @@ class H(BaseHTTPRequestHandler):
                 return self.js({"Metadata": [movie(9), hd]})
             return self.js({"Metadata": [alt, movie(2)] if g.endswith("/2") else []})
         if p == "/library/collections/55/children": return self.js({"totalSize": 9, "Metadata": hubs()[1]["Metadata"]})
+        m = re.match(r"/library/metadata/(\d+)/extras$", p)
+        if m:  # the full extras list: local trailers with their file paths
+            rk = int(m.group(1))
+            if rk == 100: return self.js({"size": 0, "Metadata": []})
+            src = trailer_extras(9200, local=True) if rk == 200 else (movie(rk, True).get("Extras") or {"Metadata": []})
+            for x in src["Metadata"]:
+                for part in x["Media"][0]["Part"]:
+                    if part["key"].startswith("/library/parts/"): part["file"] = "/media/trailers/%s-trailer.mp4" % x["ratingKey"]
+            return self.js({"size": len(src["Metadata"]), "Metadata": src["Metadata"]})
+        if p.startswith("/services/iva/assets/"):  # Plex's online trailers
+            return self.file(os.path.join(ART, "file.mp4"), "video/mp4")
         m = re.match(r"/library/metadata/(\d+)(/children|/allLeaves)?$", p)
         if m:
             rk = int(m.group(1)); sub = m.group(2)
