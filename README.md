@@ -10,16 +10,21 @@ on **Amazon Fire TV** (Fire TV Stick, Fire TV Cube and Fire TV smart TVs).
 - 🎬 **Trailers as you browse.** Rest on a film or show and its trailer starts playing,
   filling the screen behind the details. In *All Movies* and *All TV Shows* a preview
   opens right above the row you're on. Black bars are trimmed automatically.
-- ⬇️ **Downloads.** Save films and episodes to the TV (or a USB drive) and watch them
-  with no internet at all. What you watch offline is added to your history once you're
-  back online.
+- ⬇️ **Downloads.** Some 4K films are so big they can't stream smoothly over the
+  internet at full quality. SamFlix can download (cache) them to the TV or a USB drive
+  first, so you watch them in their best possible quality, with no buffering. Downloads
+  also play with no internet at all, and what you watch offline is added to your history
+  once you're back online.
 - 📶 **Bandwidth optimisation.** SamFlix finds the fastest way to reach the server,
   lowers the quality by itself if your connection struggles and raises it again as soon
   as it recovers, so playback keeps going instead of buffering.
-- ✨ **The best picture and sound your TV can do.** 4K, HDR10 and Dolby Vision played
-  as-is; Dolby Atmos, TrueHD and DTS sent to your soundbar or receiver; the TV's refresh
-  rate matched to the film; and if your TV can't handle a format, SamFlix picks the
-  compatible version or track automatically.
+- ✨ **The best picture your TV can do.** Specialised handling of **HDR10 and Dolby
+  Vision**, so 4K HDR films look the way they should on your TV (this is one of the
+  features the Play Store won't approve). The TV's refresh rate is matched to the film,
+  and if your TV can't show a format, SamFlix picks the compatible version automatically.
+- 🔊 **Advanced audio.** SamFlix handles advanced audio formats like **Dolby TrueHD,
+  Dolby Atmos and DTS / DTS-HD**: sent untouched to your soundbar or receiver when it
+  supports them, and switched to a compatible track automatically when it doesn't.
 - 🔤 **Subtitles your way.** The **OpenDyslexic** font for easier reading,
   **colour-blindness modes**, your choice of size, colour, position and background, and
   subtitles fetched automatically when the file doesn't have the ones you need.
@@ -27,15 +32,13 @@ on **Amazon Fire TV** (Fire TV Stick, Fire TV Cube and Fire TV smart TVs).
   automatically, previous/next episode buttons, *Watch from beginning*, and an "Are you
   still watching?" check so the TV can go to sleep.
 - 🧸 **A Kids tab** with only the titles picked for kids.
-- 📡 **Live TV and recordings** when the server has a TV tuner.
-- 🎨 **Themes,** including *Indie's Theme* with cherry blossoms.
 - 🔄 **Always up to date.** SamFlix installs its own updates with one click.
 
 ### Why isn't it in the Play Store?
 
 SamFlix is made just for SamFlix, not for an app store. It has a number of features the
-Google Play Store won't approve (installing its own updates directly from Sam, for
-one), and hosting it on GitHub means it can get new features and fixes the same day
+Google Play Store won't approve, such as its specialised HDR and Dolby Vision handling
+and installing its own updates directly from Sam, and hosting it on GitHub means it can get new features and fixes the same day
 instead of waiting for Google's or Amazon's app store process.
 
 So it's installed with a free app called **Downloader** instead. It takes about 10
