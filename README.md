@@ -1,13 +1,45 @@
 # SamFlix
 
-SamFlix is a Netflix-style app for watching Sam's Plex library on your TV. It works on
-**Android TV / Google TV** (Chromecast with Google TV, Google TV Streamer, Sony, TCL,
-Hisense, Philips and most other smart TVs and boxes) and on **Amazon Fire TV** (Fire TV
-Stick, Fire TV Cube and Fire TV smart TVs).
+SamFlix is a custom app built for one thing: the best possible way to watch Sam's
+library on your TV. It works on **Android TV / Google TV** (Chromecast with Google TV,
+Google TV Streamer, Sony, TCL, Hisense, Philips and most other smart TVs and boxes) and
+on **Amazon Fire TV** (Fire TV Stick, Fire TV Cube and Fire TV smart TVs).
 
-SamFlix isn't in the Google Play Store or the Amazon Appstore, so it's installed with a
-free app called **Downloader**. It takes about 10 minutes, and you only do it once:
-after that, SamFlix keeps itself up to date.
+### What SamFlix does
+
+- 🎬 **Trailers as you browse.** Rest on a film or show and its trailer starts playing,
+  filling the screen behind the details. In *All Movies* and *All TV Shows* a preview
+  opens right above the row you're on. Black bars are trimmed automatically.
+- ⬇️ **Downloads.** Save films and episodes to the TV (or a USB drive) and watch them
+  with no internet at all. What you watch offline is added to your history once you're
+  back online.
+- 📶 **Bandwidth optimisation.** SamFlix finds the fastest way to reach the server,
+  lowers the quality by itself if your connection struggles and raises it again as soon
+  as it recovers, so playback keeps going instead of buffering.
+- ✨ **The best picture and sound your TV can do.** 4K, HDR10 and Dolby Vision played
+  as-is; Dolby Atmos, TrueHD and DTS sent to your soundbar or receiver; the TV's refresh
+  rate matched to the film; and if your TV can't handle a format, SamFlix picks the
+  compatible version or track automatically.
+- 🔤 **Subtitles your way.** The **OpenDyslexic** font for easier reading,
+  **colour-blindness modes**, your choice of size, colour, position and background, and
+  subtitles fetched automatically when the file doesn't have the ones you need.
+- 📺 **Made for TV shows.** Skip intro and skip credits, the next episode plays
+  automatically, previous/next episode buttons, *Watch from beginning*, and an "Are you
+  still watching?" check so the TV can go to sleep.
+- 🧸 **A Kids tab** with only the titles picked for kids.
+- 📡 **Live TV and recordings** when the server has a TV tuner.
+- 🎨 **Themes,** including *Indie's Theme* with cherry blossoms.
+- 🔄 **Always up to date.** SamFlix installs its own updates with one click.
+
+### Why isn't it in the Play Store?
+
+SamFlix is made just for SamFlix, not for an app store. It has a number of features the
+Google Play Store won't approve (installing its own updates directly from Sam, for
+one), and hosting it on GitHub means it can get new features and fixes the same day
+instead of waiting for Google's or Amazon's app store process.
+
+So it's installed with a free app called **Downloader** instead. It takes about 10
+minutes and you only do it once: after that, SamFlix keeps itself up to date.
 
 **Pick your TV:**
 
@@ -107,11 +139,8 @@ anything else about your TV.
 4. You'll see a list of apps, each with a switch. Move to **Downloader** and press the
    middle button so its switch turns **on** and it says **Allowed**.
 
-<img src="docs/install/tv-6-switch-off.png" alt="An app's switch, off: Not allowed" width="300">
-<img src="docs/install/tv-7-switch-on.png" alt="The same switch, on: Allowed" width="300">
-
-*(These pictures show SamFlix in the list: yours will show **Downloader**. It works the
-same way.)*
+<img src="docs/install/tv-6-downloader-off.png" alt="Downloader's switch, off: Not allowed" width="300">
+<img src="docs/install/tv-7-downloader-on.png" alt="Downloader's switch, on: Allowed" width="300">
 
 5. Press **Home**.
 
