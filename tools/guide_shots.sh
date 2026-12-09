@@ -50,7 +50,8 @@ adb push "$APK" /sdcard/Download/SamFlix.apk >/dev/null
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/SamFlix.apk >/dev/null; sleep 3
 id=$(adb shell content query --uri content://media/external/file --projection _id --where "_display_name=\'SamFlix.apk\'" | grep -o "_id=[0-9]*" | head -1 | cut -d= -f2)
 echo "apk media id: $id"
-adb shell am start -a android.intent.action.VIEW -t application/vnd.android.package-archive -d content://media/external/file/$id --grant-read-uri-permission; sleep 6
+adb shell am start -a android.intent.action.INSTALL_PACKAGE -d content://media/external/file/$id --grant-read-uri-permission; sleep 12
+adb shell dumpsys activity activities | grep -m3 -E "topResumedActivity|mResumedActivity"
 dump; b=$(python3 tools/ui_focus.py "Install" /tmp/ui.xml --find || python3 tools/ui_focus.py "Settings" /tmp/ui.xml --find); shot g06-installer "$b"
 if tap "Install"; then sleep 20; b=$(find_box "Open"); shot g07-installed "$b"; fi
 adb shell pm list packages | grep -q tv.plexflix.app || adb install -r "$APK"
@@ -64,5 +65,7 @@ key DPAD_CENTER; sleep 2; shot g10-app-switch-on "$b"
 # --- SamFlix's first screen
 key HOME; sleep 2
 adb shell monkey -p tv.plexflix.app -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1; sleep 14
+shot g12-samflix-update-offer
+key BACK; sleep 3
 shot g11-samflix-sign-in
 adb logcat -d | grep -i "SamFlix" | tail -20
