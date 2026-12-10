@@ -1,0 +1,14 @@
+name: Plex trailer probe
+# Run by hand: a real Plex Media Server with local trailers, and what it answers.
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg bc
+      - name: Probe
+        run: bash tools/plex_trailer_probe.sh
