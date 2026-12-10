@@ -99,6 +99,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import tv.plexflix.app.data.Hub
 import tv.plexflix.app.data.PlexItem
+import tv.plexflix.app.data.Trailer
 import tv.plexflix.app.data.Watchers
 import tv.plexflix.app.data.badges
 import tv.plexflix.app.data.formatRuntime
@@ -404,9 +405,12 @@ private fun DetailsScreen(ratingKey: String, initialSeason: String?, initialEpis
                         if (target != null) PlayerActivity.play(ctx, target.ratingKey, resume = false)
                     }
                 }
-                val trailerPart = d.trailer?.media?.firstOrNull()?.parts?.firstOrNull()?.key
-                if (!trailerPart.isNullOrEmpty()) {
-                    Pill("Trailer") { PlayerActivity.playUrl(ctx, app.plex.partUrl(trailerPart), "${d.title} — Trailer") }
+                // The same trailer the page plays behind it: a local one first, from any copy
+                // of the title (a 4K TV show often has only Plex's online trailer of its own).
+                var trailer by remember(d.ratingKey) { mutableStateOf<Trailer?>(null) }
+                LaunchedEffect(d.ratingKey) { trailer = runCatching { app.plex.trailerFor(d) }.getOrNull() }
+                trailer?.let { t ->
+                    Pill("Trailer") { PlayerActivity.playUrl(ctx, t.directUrl, "${d.title} — Trailer") }
                 }
                 if (app.prefs.cacheEnabled) {
                     if (!isShow) {
