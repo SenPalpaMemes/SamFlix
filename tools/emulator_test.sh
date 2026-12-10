@@ -455,7 +455,8 @@ logs stress 60
 echo "===== TRAILERS"
 fetched() { grep -q "GET /\(library/parts\|services/iva/assets\)/$1/" mock.log; }
 check() { if eval "$2"; then echo "TRAILER OK: $1"; else echo "TRAILER FAIL: $1"; echo "TRAILER FAIL: $1" >> /tmp/crashes.log; fi; }
-check "show without a trailer plays its other copy's local trailer" "fetched 9200"
+check "show with only Plex's trailer plays its other copy's local trailer" "fetched 9200"
+check "...not its own online one" "! fetched 9100"
 check "4K film plays the HD copy's local trailer" "fetched 9003"
 check "4K film's own online trailer is not used" "! fetched 9909"
 check "title with only an online trailer plays it" "fetched 9005"

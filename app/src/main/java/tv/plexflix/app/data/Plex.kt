@@ -409,13 +409,29 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
         // with the same guid, as the HD one.
         val type = when (item.type) { "movie" -> 1; "show" -> 2; "episode" -> 4; else -> return emptyList() }
         if (item.guid.isEmpty()) return emptyList()
-        return try {
+        val found = try {
             parseItems(container("/library/all?type=$type&includeEditions=1&guid=${enc(item.guid)}")).filter { it.type == item.type }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             emptyList()
         }
+        if (found.any { it.ratingKey != item.ratingKey } || type == 4) return found
+        // Some servers only match a guid inside the library the title is in (seen with TV
+        // shows in a separate 4K library), so also look the title up in every library of
+        // that kind and keep the entries with the same guid.
+        val more = try {
+            val kind = if (type == 1) "movie" else "show"
+            sections().filter { it.type == kind }.flatMap { section ->
+                parseItems(container("/library/sections/${section.id}/all?type=$type&title=${enc(item.title)}"))
+                    .filter { it.type == item.type && it.guid == item.guid }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+        return (found + more).distinctBy { it.ratingKey }
     }
 
     // ---------------------------------------------------------------- server-converted downloads

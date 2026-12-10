@@ -298,15 +298,17 @@ class H(BaseHTTPRequestHandler):
         m = re.match(r"/library/sections/(\d+)/all", p)
         if m:
             items = [SHOW] if m.group(1) == "2" else [movie(i) for i in range(1, 15)]
+            if m.group(1) == "2" and "title" in q:  # looking the show up by title finds its 4K copy too
+                uhd = dict(SHOW); uhd["ratingKey"] = "200"; uhd["librarySectionTitle"] = "4K TV Shows"
+                items = [SHOW, uhd]
             if "label" in q: items = items[:5]
             start = int(q.get("X-Plex-Container-Start", ["0"])[0]); size = int(q.get("X-Plex-Container-Size", ["50"])[0])
             return self.js({"totalSize": len(items), "Metadata": items[start:start + size]})
         if p == "/library/all":
             alt = movie(2); alt["ratingKey"] = "1"; alt["editionTitle"] = ""
             g = q.get("guid", [""])[0]
-            if g == "plex://show/100":  # the show is also in a 4K library
-                uhd = dict(SHOW); uhd["ratingKey"] = "200"; uhd["librarySectionTitle"] = "4K TV Shows"
-                return self.js({"Metadata": [SHOW, uhd]})
+            if g == "plex://show/100":  # like some real servers: only the show's own library
+                return self.js({"Metadata": [SHOW]})
             if g.endswith("/9"):  # the 4K film also has an HD copy (title 3 stands in for it)
                 hd = movie(3); hd["guid"] = "plex://movie/9"
                 return self.js({"Metadata": [movie(9), hd]})
@@ -315,7 +317,7 @@ class H(BaseHTTPRequestHandler):
         m = re.match(r"/library/metadata/(\d+)/extras$", p)
         if m:  # the full extras list: local trailers with their file paths
             rk = int(m.group(1))
-            if rk == 100: return self.js({"size": 0, "Metadata": []})
+            if rk == 100: return self.js({"size": 0})  # like a real server: nothing here
             src = trailer_extras(9200, local=True) if rk == 200 else (movie(rk, True).get("Extras") or {"Metadata": []})
             for x in src["Metadata"]:
                 for part in x["Media"][0]["Part"]:
@@ -332,10 +334,11 @@ class H(BaseHTTPRequestHandler):
                     return self.js({"Metadata": [{"ratingKey": str(100 + s), "type": "season", "title": f"Season {s}", "index": s,
                                                   "parentRatingKey": "100", "thumb": "/library/metadata/100/thumb/1"} for s in (1, 2)]})
                 return self.js({"Metadata": [episode(rk - 100, n, offset=12000 if n == 2 else 0) for n in (1, 2, 3)]})
-            # The show's own copy has no trailer (like a 4K TV library); its other copy (200)
-            # has a local one, which the show and its episodes must borrow.
+            # The show's own copy has only Plex's online trailer (like a 4K TV library); its
+            # other copy (200) has a local one, which the show and its episodes must use.
             if rk == 100:
                 full = dict(SHOW); full["OnDeck"] = {"Metadata": episode(1, 2, offset=12000)}
+                full["Extras"] = trailer_extras(9100, local=False)  # only Plex's online trailer
                 return self.js({"Metadata": [full]})
             if rk == 200:
                 other = dict(SHOW); other["ratingKey"] = "200"; other["librarySectionTitle"] = "4K TV Shows"
