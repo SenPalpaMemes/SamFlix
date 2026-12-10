@@ -41,15 +41,33 @@ done
 sleep 60   # matching and local extras
 for s in 1 2 3 4 5; do curl -s -X PUT "$P/library/sections/$s/refresh?force=1" >/dev/null; done; sleep 90
 
-dump() { echo; echo "===== $1"; curl "${H[@]}" "$P$1" | python3 -m json.tool | head -${2:-400}; }
-for s in 1 2 3 4 5; do dump "/library/sections/$s/all" 120; done
-for k in $(for s in 1 2 3 4 5; do curl "${H[@]}" "$P/library/sections/$s/all" | python3 -c "import json,sys; [print(m['ratingKey']) for m in json.load(sys.stdin)['MediaContainer'].get('Metadata',[])]"; done); do
-  dump "/library/metadata/$k?includeExtras=1&includeOnDeck=1&includeMarkers=1&includeChapters=1&includeGuids=1" 250
-  dump "/library/metadata/$k/extras" 120
+cat > /tmp/summ.py <<'PY'
+import json, sys
+d = json.load(sys.stdin)["MediaContainer"]
+def ex(x):
+    parts = [p for m in x.get("Media", []) for p in m.get("Part", [])]
+    return "  - extra rk=%s type=%s/%s guid=%s parts=%s" % (x.get("ratingKey"), x.get("extraType"), x.get("subtype"), x.get("guid"),
+        [(p.get("key"), p.get("file", "<no file>")) for p in parts])
+for m in d.get("Metadata", []):
+    print("%s rk=%s [%s] %s guid=%s primaryExtraKey=%s" % (m.get("type"), m.get("ratingKey"), m.get("librarySectionTitle"), m.get("title"), m.get("guid"), m.get("primaryExtraKey")))
+    if m.get("type") == "clip": print(ex(m))
+    e = m.get("Extras")
+    print("  Extras: %s" % ("absent" if e is None else "size=%s" % e.get("size")))
+    for x in (e or {}).get("Metadata", []): print(ex(x))
+PY
+q() { echo "===== $1"; curl "${H[@]}" "$P$1" | python3 /tmp/summ.py; }
+keys=$(for s in 1 2 3 4 5; do curl "${H[@]}" "$P/library/sections/$s/all" | python3 -c "import json,sys; [print(m['ratingKey']) for m in json.load(sys.stdin)['MediaContainer'].get('Metadata',[])]"; done)
+for k in $keys; do
+  q "/library/metadata/$k?includeExtras=1&includeOnDeck=1&includeMarkers=1&includeChapters=1&includeGuids=1"
+  q "/library/metadata/$k/extras"
+  pk=$(curl "${H[@]}" "$P/library/metadata/$k" | python3 -c "import json,sys; print(json.load(sys.stdin)['MediaContainer']['Metadata'][0].get('primaryExtraKey',''))")
+  [ -n "$pk" ] && q "$pk"
 done
+# An episode and a season of the show (SamFlix asks about their show).
+ep=$(curl "${H[@]}" "$P/library/sections/1/all?type=4" | python3 -c "import json,sys; print(json.load(sys.stdin)['MediaContainer']['Metadata'][0]['ratingKey'])")
+q "/library/metadata/$ep?includeExtras=1"
 for g in $(for s in 1 2 3 4; do curl "${H[@]}" "$P/library/sections/$s/all" | python3 -c "import json,sys; [print(m.get('guid','')) for m in json.load(sys.stdin)['MediaContainer'].get('Metadata',[])]"; done | sort -u); do
   t=$([[ $g == *show* ]] && echo 2 || echo 1)
-  dump "/library/all?type=$t&includeEditions=1&guid=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$g")" 80
+  q "/library/all?type=$t&includeEditions=1&guid=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$g")"
 done
-for s in 1 2; do dump "/library/sections/$s/all?type=2&title=Yellowjackets" 60; done
 echo; echo "===== server log (extras)"; grep -i -h "extra\|trailer" plexconfig/Library/Application\ Support/Plex\ Media\ Server/Logs/*.log 2>/dev/null | tail -60
