@@ -95,6 +95,19 @@ class MainActivity : ComponentActivity() {
                 if (intent.hasExtra("demoSubtitleFont")) prefs.subtitleFont = intent.getIntExtra("demoSubtitleFont", 0)
                 if (intent.hasExtra("demoColourBlind")) prefs.subtitleColourBlind = intent.getIntExtra("demoColourBlind", 0)
                 intent.getStringExtra("demoOpen")?.let { rk -> DetailActivity.details(this, rk) }
+                // Work out the trailer for these titles (comma-separated rating keys) and log
+                // the choice, as browsing would: for checking against a real server.
+                intent.getStringExtra("demoTrailers")?.split(',')?.let { keys ->
+                    val app = application as App
+                    app.scope.launch {
+                        for (k in keys) {
+                            val it = runCatching { app.plex.metadata(k.trim()) }.getOrNull()
+                            if (it == null) { android.util.Log.i("SamFlix", "Trailer check $k: no such title"); continue }
+                            val t = runCatching { app.plex.trailerFor(it) }.getOrNull()
+                            android.util.Log.i("SamFlix", "Trailer check $k ${it.type} \"${it.title}\": ${t?.directUrl?.substringBefore("?") ?: "none"}")
+                        }
+                    }
+                }
                 // Download these titles as they are (comma-separated rating keys).
                 intent.getStringExtra("demoDownload")?.split(',')?.let { keys ->
                     val app = application as App
