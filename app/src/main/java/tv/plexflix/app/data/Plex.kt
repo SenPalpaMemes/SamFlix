@@ -173,7 +173,9 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
     internal val token: String get() = prefs.serverToken.orEmpty()
 
     private var sectionCache: List<Section>? = null
-    private val trailerCache = HashMap<String, Trailer?>()
+    /** Trailer choices by title, with when they were made: kept for [TRAILER_CACHE_MS], so a
+     *  trailer added or renamed on the server shows up without restarting SamFlix. */
+    private val trailerCache = HashMap<String, Pair<Long, Trailer?>>()
 
     /** A title's full list of extras (trailers, featurettes…), or empty if it can't be read. */
     private suspend fun extrasOf(ratingKey: String): List<PlexItem> = try {
@@ -884,7 +886,7 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
             else -> ""
         }
         if (key.isEmpty()) return null
-        if (trailerCache.containsKey(key)) return trailerCache[key]
+        trailerCache[key]?.let { (at, t) -> if (System.currentTimeMillis() - at < TRAILER_CACHE_MS) return t }
         val found = try {
             // For episodes and seasons [key] is the show, so look at the show's own metadata.
             val own = if (item.ratingKey == key && item.extras.isNotEmpty()) item else metadata(key)
@@ -925,7 +927,10 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
             return null // don't cache failures
         }
         if (trailerCache.size > 300) trailerCache.clear()
-        trailerCache[key] = found
+        trailerCache[key] = System.currentTimeMillis() to found
         return found
     }
 }
+
+/** How long a trailer choice is reused before the server is asked again. */
+private const val TRAILER_CACHE_MS = 10 * 60 * 1000L
