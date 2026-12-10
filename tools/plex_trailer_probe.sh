@@ -15,6 +15,15 @@ for lib in tv tv4k; do
 done
 media "$M/tv/Yellowjackets (2021)/Trailers/Yellowjackets Trailer.mkv"
 media "$M/tv/Breaking Bad (2008)/Breaking Bad-trailer.mkv"   # inline "-trailer" at show level
+# The Simpsons: a trailer in a folder named "trailer" (lower case, singular), as on Sam's
+# server; Futurama the same file name in a "Trailers" folder; Family Guy the file loose in
+# the show's folder.
+for show in "The Simpsons (1989)" "Futurama (1999)" "Family Guy (1999)"; do
+  media "$M/tv/$show/Season 01/$show - S01E01.mkv" 20
+done
+media "$M/tv/The Simpsons (1989)/trailer/simpsons-trailer.mp4"
+media "$M/tv/Futurama (1999)/Trailers/futurama-trailer.mp4"
+media "$M/tv/Family Guy (1999)/familyguy-trailer.mp4"
 # Films: inline "-trailer" next to the film, and a Trailers folder.
 for lib in movies movies4k; do media "$M/$lib/Inception (2010)/Inception (2010).mkv" 20; done
 media "$M/movies/Inception (2010)/Inception (2010)-trailer.mkv"
