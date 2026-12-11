@@ -36,8 +36,97 @@ fresh() {
   if top | grep -q -E "tvlauncher|leanbacklauncher"; then key BACK; sleep 2; adb shell am force-stop tv.plexflix.app; launch "$@"; sleep 12; fi
 }
 
+# ------------------------------------------------------------------ picture
+# Dolby Vision / HDR rules, on pretend TVs (the emulator can't show HDR): what each title
+# plays as, what the Picture button offers or why it's locked, and the download choices.
+# Mock titles: 9 4K P8.1 too big for any connection (HD copy), 10 4K SDR, 11 4K P8.1 (HD copy),
+# 12 4K P7, 13 4K P5 (HD copy), 14 4K P5 with no HD copy.
+pcheck() {  # name, then the text the app's log must (or with !, must not) contain
+  local want="$2" neg=""; [ "${want:0:2}" = "! " ] && { neg=1; want="${want:2}"; }
+  if adb logcat -d | grep -F -q -- "$want"; then found=1; else found=""; fi
+  if [ -n "$found" ] && [ -z "$neg" ] || [ -z "$found" ] && [ -n "$neg" ]; then echo "PICTURE OK: $1"
+  else echo "PICTURE FAIL: $1 (looked for: $2)"; echo "PICTURE FAIL: $1" >> /tmp/crashes.log; fi
+}
+play_on() {  # TV kind, title, any extra arguments
+  local tv=$1 rk=$2; shift 2
+  adb logcat -c; fresh --es demoScreen $tv --es demoPlay $rk "$@"; sleep 8
+}
+picture_tests() {
+  play_on dv 11 --ez demoPicture true; shot 50-p81-dv-picture-choices
+  pcheck "P8.1 on a Dolby Vision TV: both choices, Dolby Vision first" "Picture: Dolby Vision (Profile 8.1), HDR (HDR10) (using Dolby Vision (Profile 8.1)), Dolby Vision decoded as HEVC: false, button shown"
+  # Pick HDR: playback restarts, and the choice is kept for next time
+  key DPAD_DOWN DPAD_CENTER; sleep 6; shot 50b-p81-dv-hdr-picked
+  pcheck "picking HDR plays the HDR10 picture" "Dolby Vision decoded as HEVC: true"
+  pcheck "...and is remembered" "Picture chosen: HDR (HDR10)"
+  logs picture-p81-dv 30
+  play_on dv 11
+  pcheck "the HDR choice is used again for this title" "(using HDR (HDR10)), Dolby Vision decoded as HEVC: true"
+  logs picture-remembered 20
+
+  play_on hdr 11; shot 51-p81-hdr-tv
+  pcheck "P8.1 on an HDR10 TV: HDR only, no button" "Picture: HDR (HDR10) (using HDR (HDR10)), Dolby Vision decoded as HEVC: true, button hidden"
+  logs picture-p81-hdr 20
+
+  play_on sdr4k 11 --ez demoPicture true; shot 52-p81-sdr-tv-locked
+  pcheck "HDR 4K on a 4K SDR TV: converted to 4K SDR" "4K converted by the server: HEVC SDR"
+  pcheck "...Picture locked to SDR" "Picture: locked SDR"
+  logs picture-sdr-tv 30
+
+  play_on dv 12; shot 53-p7-dv-tv
+  pcheck "P7 on a Dolby Vision TV: HDR10 base layer through HEVC" "Picture: HDR (HDR10) (using HDR (HDR10)), Dolby Vision decoded as HEVC: true, button hidden"
+  logs picture-p7 20
+
+  play_on dv 13; shot 54-p5-dv-tv
+  pcheck "P5 on a Dolby Vision TV: plays as Dolby Vision" "Picture: Dolby Vision (Profile 5) (using Dolby Vision (Profile 5)), Dolby Vision decoded as HEVC: false, button hidden"
+  logs picture-p5-dv 20
+
+  play_on hdr 13 --ez demoPicture true; shot 55-p5-hdr-tv-hd-version
+  pcheck "P5 on an HDR10 TV: the HD copy instead" "4K plan: PlayHd"
+  pcheck "...locked as the HD version" "Picture: locked HD version"
+  logs picture-p5-redirect 30
+
+  play_on hdr 14; shot 56-p5-no-hd-copy
+  pcheck "P5 with no HD copy on an HDR10 TV: not played" "4K plan: Refuse"
+  logs picture-p5-refuse 20
+
+  play_on dv 9 --ez demoPicture true; shot 57-slow-4k-dv-tv-locked
+  pcheck "4K too big for the connection on a DV TV: 4K HEVC HDR10 conversion" "4K converted by the server: HEVC HDR10"
+  pcheck "...locked to HDR10, with the Dolby Vision explanation" "Picture: locked HDR (HDR10) 🔒: Locked to HDR10. This film is being compressed by the server to fit your connection, which removes Dolby Vision."
+  logs picture-slow-4k 30
+
+  adb logcat -c; adb shell am force-stop tv.plexflix.app
+  launch --es demoScreen dv --es demoOpen 14 --ei demoTheme 0; sleep 8
+  key DPAD_RIGHT DPAD_RIGHT DPAD_CENTER; sleep 5; shot 59a-download-choices-p5
+  pcheck "P5: no compressed version made from the Dolby Vision-only file" "! compressed ["
+  logs picture-downloads-p5 10
+
+  play_on hd 11; shot 58-4k-on-hd-tv
+  pcheck "4K on an HD TV: the HD version is offered" "4K plan: OfferHd"
+  logs picture-hd-tv 20
+
+  # Download choices: 4K compressed is HEVC, HDR10 or SDR to suit the TV; none for P5
+  for tv in hdr sdr4k; do
+    adb logcat -c; adb shell am force-stop tv.plexflix.app
+    launch --es demoScreen $tv --es demoOpen 9 --ei demoTheme 0; sleep 8
+    key DPAD_RIGHT DPAD_RIGHT DPAD_CENTER; sleep 5; shot 59-download-choices-$tv
+    look=HDR10; [ $tv = sdr4k ] && look=SDR
+    pcheck "$tv TV: 4K compressed is HEVC $look" "4K compressed [HEVC · 4K $look · 20 Mbps"
+    pcheck "$tv TV: ...never H.264 at 4K" "! H.264 · 4K"
+    logs picture-downloads-$tv 10
+  done
+}
+summary() {
+  echo "===== CRASHES AND FREEZES"
+  if [ -s /tmp/crashes.log ]; then cat /tmp/crashes.log; else echo "none"; fi
+  echo "(StrictMode reports are summarised by the workflow, with names restored)"
+  grep -q "FATAL EXCEPTION\|ANR in\|TRAILER FAIL\|UPDATE FAIL\|COLOURBLIND FAIL\|ROWS FAIL\|PICTURE FAIL" /tmp/crashes.log && exit 1
+  exit 0
+}
+
 adb install -r "$APK"
 adb logcat -c
+# Only one part, when asked (the workflow's "section" input).
+if [ "$2" = picture ]; then picture_tests; summary; fi
 launch --ei demoSubtitleFont 1   # subtitles in OpenDyslexic from here on
 sleep 14; shot 01-home
 sleep 5;  shot 02-home-trailer
@@ -464,9 +553,7 @@ if adb logcat -d | grep "Rows on Home" | grep -q -i "popular in your library"; t
 check "local trailer chosen over the title's own online one listed first" "fetched 9002"
 check "...and that online one isn't used" "! fetched 9802"
 
+picture_tests
+
 # ------------------------------------------------------------------ summary
-echo "===== CRASHES AND FREEZES"
-if [ -s /tmp/crashes.log ]; then cat /tmp/crashes.log; else echo "none"; fi
-echo "(StrictMode reports are summarised by the workflow, with names restored)"
-grep -q "FATAL EXCEPTION\|ANR in\|TRAILER FAIL\|UPDATE FAIL\|COLOURBLIND FAIL\|ROWS FAIL" /tmp/crashes.log && exit 1
-exit 0
+summary
