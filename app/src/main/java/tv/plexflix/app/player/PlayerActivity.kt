@@ -1424,8 +1424,8 @@ class PlayerActivity : ComponentActivity() {
                 Log.i("SamFlix", "Server conversion decision: $decision")
                 // 4K is never sent as H.264: a server that can't make HEVC (it needs hardware
                 // encoding, and HEVC turned on in its Transcoder settings) can't play it this way.
-                if (uhd != null && decision.videoCodec.isNotEmpty() && decision.videoCodec != "hevc") {
-                    Log.w("SamFlix", "Server would convert 4K to ${decision.videoCodec}, not HEVC: not playing that")
+                if (uhd != null && !decision.hevcOk) {
+                    Log.w("SamFlix", "Server won't make 4K HEVC (video ${decision.videoDecision} ${decision.videoCodec}): not playing that")
                     app.plex.stopTranscode(streamSession)
                     item?.let { title ->
                         offerHd(

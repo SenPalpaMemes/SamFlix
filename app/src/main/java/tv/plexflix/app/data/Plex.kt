@@ -826,9 +826,15 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
         return q.entries.joinToString("&") { "${it.key}=${encStrict(it.value)}" }
     }
 
-    /** The server's answer to a conversion request: a line for the log, and the video codec it will send ("" if not said). */
-    data class Decision(val summary: String, val videoCodec: String) {
+    /**
+     * The server's answer to a conversion request: a line for the log, the video codec it will
+     * send and what it does with the video ("transcode", "copy", or "ignore": no picture at
+     * all, which is how a server that can't encode HEVC answers a request for HEVC only).
+     */
+    data class Decision(val summary: String, val videoCodec: String, val videoDecision: String) {
         override fun toString() = summary
+        /** The server will send a real 4K HEVC picture (or hasn't said otherwise). */
+        val hevcOk: Boolean get() = videoDecision != "ignore" && (videoCodec.isEmpty() || videoCodec == "hevc")
     }
 
     /** A 4K HEVC stream: its picture (HDR10 or SDR) and video bitrate. */
@@ -865,11 +871,12 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
                         "bitDepth=${v.optInt("bitDepth")} colorTrc=${v.str("colorTrc")}"
                 } ?: ""),
             stream?.str("codec").orEmpty().lowercase(),
+            stream?.str("decision").orEmpty().lowercase(),
         )
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Decision("decision request failed: ${e.message}", "")
+        Decision("decision request failed: ${e.message}", "", "")
     }
 
     suspend fun stopTranscode(session: String) {
