@@ -153,7 +153,18 @@ data class PlexItem(
             return media.any { md -> md.parts.any { it.file.isNotEmpty() || it.key.startsWith("/library/parts/") } }
         }
 
+    /** Rotten Tomatoes, both scores labelled: "🍅 Critics 92%   🍿 Audience 85%" (either may be missing). */
+    val ratingsLine: String
+        get() = listOfNotNull(
+            if (rtCritic >= 0) "🍅 Critics $rtCritic%" else null,
+            if (rtAudience >= 0) "🍿 Audience $rtAudience%" else null,
+        ).joinToString("   ")
+
     val metaLine: String
+        get() = listOf(infoLine, ratingsLine).filter { it.isNotEmpty() }.joinToString("   ·   ")
+
+    /** Year, rating, seasons/runtime and so on, without the scores. */
+    val infoLine: String
         get() {
             val bits = ArrayList<String>()
             if (isEpisode) bits.add("$episodeLabel  $title")
@@ -166,7 +177,6 @@ data class PlexItem(
             if (contentRating.isNotEmpty()) bits.add(contentRating)
             if (type == "show" && childCount > 0) bits.add(if (childCount == 1) "1 Season" else "$childCount Seasons")
             if (duration > 0 && type != "show") bits.add(formatRuntime(duration))
-            if (rtCritic >= 0) bits.add("🍅 $rtCritic%")
             return bits.joinToString("   ·   ")
         }
 }

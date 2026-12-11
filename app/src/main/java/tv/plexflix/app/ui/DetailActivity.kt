@@ -352,9 +352,13 @@ private fun DetailsScreen(ratingKey: String, initialSeason: String?, initialEpis
                             },
                         ).joinToString("   ·   "))
                     } else {
-                        append(v.metaLine.removePrefix("${v.editionTitle}   ·   "))
+                        append(v.infoLine.removePrefix("${v.editionTitle}   ·   "))
                     }
-                    if (d.rtAudience >= 0) append("   ·   🍿 ${d.rtAudience}%")
+                    // Both Rotten Tomatoes scores, from the full details (list entries can lack one).
+                    (d.ratingsLine.ifEmpty { v.ratingsLine }).takeIf { it.isNotEmpty() }?.let { r ->
+                        if (isNotEmpty()) append("   ·   ")
+                        append(r)
+                    }
                     watchers?.line?.takeIf { w -> w.isNotEmpty() }?.let { w -> append("   ·   ").append(w) }
                 }
                 T(ratingLine, size = 13.sp, color = Palette.Dim, maxLines = 2, lineHeight = 18.sp)
