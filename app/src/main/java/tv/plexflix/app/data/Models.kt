@@ -459,7 +459,9 @@ fun arrangeHubs(hubs: List<Hub>, library: Boolean): List<Hub> {
         val title = h.title.lowercase()
         return ".genre" in id || "by.actor" in id || "by.director" in id ||
             title.startsWith("top movies with") || title.startsWith("more with") || title.startsWith("more by") ||
-            (library && ("recentlyreleased" in id || title.startsWith("recently released")))
+            (library && ("recentlyreleased" in id || title.startsWith("recently released"))) ||
+            // Home screen: no "Popular in your library" row.
+            (!library && (title.startsWith("popular in") || "home.popular" in id))
     }
     fun rank(h: Hub): Int {
         val id = h.id.lowercase()

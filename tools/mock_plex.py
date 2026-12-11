@@ -286,7 +286,10 @@ class H(BaseHTTPRequestHandler):
             tok = self.headers.get("X-Plex-Token") or q.get("X-Plex-Token", [""])[0]
             if tok.startswith("flaky") and time.time() - FLAKY.setdefault(tok, time.time()) < 20:
                 return self.js({}, 503)
-            return self.js({"Hub": hubs()})
+            # Plex's "Popular in your library" row: SamFlix leaves it off the home screen.
+            popular = {"hubIdentifier": "home.popular", "title": "Popular in your library", "key": "/hubs/home/popular", "more": False,
+                       "Metadata": [movie(i) for i in (4, 5, 6)]}
+            return self.js({"Hub": hubs() + [popular]})
         if p.startswith("/hubs/sections/"): return self.js({"Hub": hubs()[1:3] if p.endswith("/1") else hubs()[3:]})
         if p == "/hubs/search":
             return self.js({"Hub": [{"hubIdentifier": "movie", "title": "Movies", "Metadata": [movie(i) for i in (2, 11, 13)]}]})

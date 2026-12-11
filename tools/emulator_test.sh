@@ -460,6 +460,7 @@ check "...not its own online one" "! fetched 9100"
 check "4K film plays the HD copy's local trailer" "fetched 9003"
 check "4K film's own online trailer is not used" "! fetched 9909"
 check "title with only an online trailer plays it" "fetched 9005"
+if adb logcat -d | grep "Rows on Home" | grep -q -i "popular in your library"; then echo "ROWS FAIL: Popular in your library on Home" >> /tmp/crashes.log; echo "ROWS FAIL: popular row shown"; else echo "ROWS OK: no Popular in your library on Home"; fi
 check "local trailer chosen over the title's own online one listed first" "fetched 9002"
 check "...and that online one isn't used" "! fetched 9802"
 
@@ -467,5 +468,5 @@ check "...and that online one isn't used" "! fetched 9802"
 echo "===== CRASHES AND FREEZES"
 if [ -s /tmp/crashes.log ]; then cat /tmp/crashes.log; else echo "none"; fi
 echo "(StrictMode reports are summarised by the workflow, with names restored)"
-grep -q "FATAL EXCEPTION\|ANR in\|TRAILER FAIL\|UPDATE FAIL\|COLOURBLIND FAIL" /tmp/crashes.log && exit 1
+grep -q "FATAL EXCEPTION\|ANR in\|TRAILER FAIL\|UPDATE FAIL\|COLOURBLIND FAIL\|ROWS FAIL" /tmp/crashes.log && exit 1
 exit 0
