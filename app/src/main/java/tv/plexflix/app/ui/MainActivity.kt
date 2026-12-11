@@ -81,6 +81,10 @@ class MainActivity : ComponentActivity() {
             // Pretend to be a kind of TV (the emulator can't show HDR or Dolby Vision).
             tv.plexflix.app.player.DeviceVideo.simulated = when (intent.getStringExtra("demoScreen")) {
                 "dv" -> tv.plexflix.app.data.Screen(dolbyVision = true, hdr10 = true, uhd = true)
+                // A Dolby Vision TV whose decoder takes Profile 8: Profile 7 is converted (if the converter loads).
+                "dvp7" -> tv.plexflix.app.data.Screen(dolbyVision = true, hdr10 = true, uhd = true,
+                    p7ToDolbyVision = tv.plexflix.app.player.dovi.Dovi.available &&
+                        intent.getBooleanExtra("demoDvP7", (application as App).prefs.dvP7))
                 "hdr" -> tv.plexflix.app.data.Screen(dolbyVision = false, hdr10 = true, uhd = true)
                 "sdr4k" -> tv.plexflix.app.data.Screen(dolbyVision = false, hdr10 = false, uhd = true)
                 "hd" -> tv.plexflix.app.data.Screen(dolbyVision = false, hdr10 = false, uhd = false)
@@ -100,6 +104,8 @@ class MainActivity : ComponentActivity() {
                     prefs.theme = intent.getIntExtra("demoTheme", 0)
                     Palette.apply(prefs.theme)
                 }
+                if (intent.hasExtra("demoDvP7")) prefs.dvP7 = intent.getBooleanExtra("demoDvP7", true)
+                if (intent.hasExtra("demoDvFail")) prefs.testDvFail = intent.getBooleanExtra("demoDvFail", false)
                 if (intent.hasExtra("demoSubtitleFont")) prefs.subtitleFont = intent.getIntExtra("demoSubtitleFont", 0)
                 if (intent.hasExtra("demoColourBlind")) prefs.subtitleColourBlind = intent.getIntExtra("demoColourBlind", 0)
                 intent.getStringExtra("demoOpen")?.let { rk -> DetailActivity.details(this, rk) }

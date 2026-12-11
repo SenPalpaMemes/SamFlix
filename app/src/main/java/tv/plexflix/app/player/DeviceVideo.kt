@@ -10,6 +10,7 @@ import tv.plexflix.app.data.FilePicture
 import tv.plexflix.app.data.PictureRules
 import tv.plexflix.app.data.PlexStream
 import tv.plexflix.app.data.Screen
+import tv.plexflix.app.player.dovi.Dovi
 
 /**
  * What this device and the screen attached to it can show. Used to decide, before
@@ -61,11 +62,25 @@ class DeviceVideo(context: Context) {
         screen4k && canDecode(probe, 2160)
     }
 
+    /** A Dolby Vision decoder that takes Profile 8 (what Profile 7 is converted to). */
+    val dolbyVisionProfile8: Boolean = decoders.any { info ->
+        val type = info.supportedTypes.firstOrNull { it.equals("video/dolby-vision", true) } ?: return@any false
+        val caps = try { info.getCapabilitiesForType(type) } catch (e: Exception) { return@any false }
+        caps.profileLevels.any { it.profile == CodecProfileLevel.DolbyVisionProfileDvheSt }
+    }
+
+    /** Profile 7 can be converted to 8.1 and shown in Dolby Vision here (see [PictureRules.p7ToDolbyVision]). */
+    val p7ToDolbyVision: Boolean = simulated?.p7ToDolbyVision ?: run {
+        val setting = (context.applicationContext as? tv.plexflix.app.App)?.prefs?.dvP7 ?: true
+        // The converter is only loaded when everything else is in place.
+        PictureRules.p7ToDolbyVision(dolbyVision, dolbyVisionProfile8, dolbyVision && dolbyVisionProfile8 && setting && Dovi.available, setting)
+    }
+
     /**
      * What this screen shows. A TV that reports only HLG (no HDR10) is treated as SDR here,
      * so HDR10 films are converted for it rather than shown with flat colours.
      */
-    val screen: Screen get() = Screen(dolbyVision = dolbyVision, hdr10 = hdr10 || dolbyVision, hlg = hlg, uhd = uhd)
+    val screen: Screen get() = Screen(dolbyVision = dolbyVision, hdr10 = hdr10 || dolbyVision, hlg = hlg, uhd = uhd, p7ToDolbyVision = p7ToDolbyVision)
 
     /** How [video] (in a [resolution] version) is shown here: rules in [PictureRules]. */
     fun picture(video: PlexStream?, resolution: String): FilePicture = FilePicture.of(video, resolution)

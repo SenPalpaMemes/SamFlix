@@ -89,6 +89,10 @@ class Prefs(ctx: Context) {
     var directPlay: Boolean get() = flag("directPlay", true); set(v) = put("directPlay", v)
     var directStream: Boolean get() = flag("directStream", true); set(v) = put("directStream", v)
     var matchFrameRate: Boolean get() = flag("matchFrameRate", true); set(v) = put("matchFrameRate", v)
+    /** UHD Blu-ray remuxes (Dolby Vision Profile 7) converted to Profile 8.1 on the device for a Dolby Vision TV. */
+    var dvP7: Boolean get() = flag("dvP7", true); set(v) = put("dvP7", v)
+    /** Test builds only: make the Dolby Vision conversion fail, to check the fallback to HDR10. */
+    var testDvFail: Boolean get() = flag("testDvFail", false); set(v) = put("testDvFail", v)
 
     // Audio and subtitles
     var passthrough: Boolean get() = flag("passthrough", true); set(v) = put("passthrough", v)

@@ -16,7 +16,12 @@ import android.graphics.drawable.StateListDrawable
 import tv.plexflix.app.data.playerBadges
 import tv.plexflix.app.data.isAtmos
 import tv.plexflix.app.data.hdrBadges
+import tv.plexflix.app.BuildConfig
 import tv.plexflix.app.data.Decode
+import tv.plexflix.app.player.dovi.Dovi
+import tv.plexflix.app.player.dovi.DoviExtractorsFactory
+import tv.plexflix.app.player.dovi.DoviSession
+import tv.plexflix.app.player.dovi.NativeRpuConverter
 import tv.plexflix.app.data.Delivery
 import tv.plexflix.app.data.FilePicture
 import tv.plexflix.app.data.Look
@@ -209,6 +214,11 @@ class PlayerActivity : ComponentActivity() {
     private var measuredKbps = 0
     private val codecSelector = PictureCodecSelector()
     private val dolbyVisionDecoders by lazy { PictureCodecSelector.dolbyVisionDecoders() }
+    /** This playback's Dolby Vision Profile 7 → 8.1 conversion (see [DoviSession]). */
+    private var doviSession: DoviSession? = null
+    /** Seconds the player has been ready without showing a frame, while converting. */
+    private var noPictureSeconds = 0
+    private var firstFrameShown = false
     /** The Picture choice made for each title, by rating key. */
     private val pictureChoices by lazy { getSharedPreferences("picture_choice", MODE_PRIVATE) }
     private var maxQuality = 0 // best quality allowed by settings (index into QUALITIES)
@@ -929,6 +939,8 @@ class PlayerActivity : ComponentActivity() {
             uhdStream != null -> uhdStream?.look?.badge
             delivery == Delivery.COMPRESSED_DOWNLOAD -> compressedLook.badge
             converting || videoStream == null -> null
+            // Dolby Vision from Profile 7 only once the converted track is really playing.
+            pictureChoice?.decode == Decode.CONVERT_TO_81 && doviSession?.converting != true -> Look.HDR10.badge
             else -> pictureChoice?.look?.badge
         }?.ifEmpty { null }
         val video = current.playerBadges().filter { it != "Atmos" && it != "7.1" && it != "5.1" } + listOfNotNull(hdr)
@@ -1112,7 +1124,10 @@ class PlayerActivity : ComponentActivity() {
         val localSmaller = localFile != null && download?.fourK == false
         is4k = media.videoResolution.equals("4k", ignoreCase = true) && !localSmaller
         val screen = device.screen
-        val fp = FilePicture.of(video, media.videoResolution)
+        // Profile 7's FEL/MEL, from an earlier play (Plex doesn't say; the first RPU does).
+        val fp = FilePicture.of(video, media.videoResolution).let { f ->
+            if (f.dvProfile == 7) f.copy(dvElType = pictureChoices.getString("el:$ratingKey", "").orEmpty()) else f
+        }
         picture = fp
         uhdStream = null
         dvFailed = false
@@ -1247,7 +1262,8 @@ class PlayerActivity : ComponentActivity() {
         pictureChoice = menu.selected
         // Dolby Vision goes to the HEVC decoder (its HDR10 picture) unless Dolby Vision is picked;
         // Profile 7 always does for now.
-        codecSelector.baseLayer = fp.dolbyVision && (menu.selected?.decode == Decode.BASE_LAYER || fp.dvProfile == 7 || menu.selected == null)
+        codecSelector.baseLayer = fp.dolbyVision && (menu.selected?.decode == Decode.BASE_LAYER || menu.selected == null ||
+            (fp.dvProfile == 7 && menu.selected?.decode != Decode.CONVERT_TO_81))
         pictureButton.text = menu.lock?.label ?: "Picture"
         pictureButton.visibility = if (menu.visible) View.VISIBLE else View.GONE
         Log.i("SamFlix", "Picture: " + (menu.lock?.let { "locked ${it.label}: ${it.message}" }
@@ -1281,6 +1297,15 @@ class PlayerActivity : ComponentActivity() {
         DownloadStarter.offerOriginalFor = key
         DetailActivity.details(this, key)
         finish()
+    }
+
+    /** The first RPU said FEL or MEL: the Picture choice's name says so from now on (and next time). */
+    private fun dolbyVisionLayer(el: String) {
+        val fp = picture ?: return
+        if (fp.dvProfile != 7 || fp.dvElType == el) return
+        picture = fp.copy(dvElType = el)
+        item?.ratingKey?.let { pictureChoices.edit().putString("el:$it", el).apply() }
+        updatePicture()
     }
 
     /** Dolby Vision didn't start: carry on in HDR (the next choice), saying so. */
@@ -1791,7 +1816,28 @@ class PlayerActivity : ComponentActivity() {
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(30_000)
         // Keep trying a failed chunk several times before giving up on it.
-        val sources = DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http))
+        // Dolby Vision Profile 7 → 8.1 on the device, when that's the Picture choice (direct
+        // play and original downloads only: a converted stream is plain HEVC).
+        val convertDv = !converting && pictureChoice?.decode == Decode.CONVERT_TO_81 && Dovi.available
+        val forceFail = (BuildConfig.TEST_TOGGLES || BuildConfig.DEMO_HOOK) && app.prefs.testDvFail
+        val session = DoviSession(
+            wanted = convertDv,
+            newConverter = { NativeRpuConverter() },
+            forceFailure = forceFail,
+            logTiming = BuildConfig.DEBUG || BuildConfig.TEST_TOGGLES || BuildConfig.DEMO_HOOK,
+            onElType = { el -> runOnUiThread { dolbyVisionLayer(el) } },
+            onFailure = { why ->
+                runOnUiThread {
+                    Log.w("SamFlix", "Dolby Vision conversion failing: $why")
+                    if (doviSession?.wanted == true && !dvFailed) dolbyVisionFailed(player?.currentPosition ?: 0L)
+                }
+            },
+        )
+        doviSession = session
+        noPictureSeconds = 0
+        firstFrameShown = false
+        if (convertDv) Log.i("SamFlix", "Dolby Vision: Profile 7 will be converted to 8.1 on this device${if (forceFail) " (test: made to fail)" else ""}")
+        val sources = DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http), DoviExtractorsFactory(session))
             .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(8))
         // Buffer well ahead so short drops in the connection go unnoticed.
         val loadControl = DefaultLoadControl.Builder()
@@ -1872,6 +1918,13 @@ class PlayerActivity : ComponentActivity() {
                     notice("Waiting for the Plex server…", always = true, ms = 120_000)
                 }
                 if (item != null && localFile == null && app.prefs.autoQuality) checkQuality(p)
+                // Converted Dolby Vision that's ready to play but shows no picture: HDR10 instead.
+                if (doviSession?.wanted == true && !firstFrameShown && !dvFailed && p.playbackState == Player.STATE_READY && p.playWhenReady) {
+                    if (++noPictureSeconds >= DV_START_TIMEOUT_S) {
+                        Log.w("SamFlix", "Dolby Vision: no picture ${noPictureSeconds}s after the player was ready")
+                        dolbyVisionFailed(p.currentPosition)
+                    }
+                }
             }
         }
     }
@@ -1880,6 +1933,10 @@ class PlayerActivity : ComponentActivity() {
         override fun onCues(cueGroup: CueGroup) {
             // A converted stream's subtitle is drawn from the app's own copy instead.
             if (!overlay.active) showCues(cueGroup.cues)
+        }
+
+        override fun onRenderedFirstFrame() {
+            firstFrameShown = true
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -2736,6 +2793,8 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_STILL_WATCHING_ANSWER_MS = "stillWatchingAnswerMs"
         /** How long "Are you still watching?" waits for an answer. */
         private const val STILL_WATCHING_ANSWER_MS = 5 * 60_000L
+        /** Converted Dolby Vision showing no picture this long after the player is ready: HDR10 instead. */
+        private const val DV_START_TIMEOUT_S = 12
 
         /** Automated tests only: plays [ratingKey] with shorter still-watching times (0 keeps the normal ones). */
         /** Automated tests only: open the Picture button's choices a few seconds into playback. */
