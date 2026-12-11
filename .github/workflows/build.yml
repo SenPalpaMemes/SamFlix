@@ -24,7 +24,16 @@ jobs:
           SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
         run: |
           if [ -n "$SIGNING_KEYSTORE_B64" ]; then echo "$SIGNING_KEYSTORE_B64" | base64 -d > app/sideload.jks; echo "release key in place"; else echo "no signing secret: using the debug key"; fi
-      - run: chmod +x gradlew && ./gradlew assembleRelease testReleaseUnitTest --stacktrace
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/dovi
+      - name: Dolby Vision converter (libdovi) for each Android ABI
+        run: bash tools/build_dovi.sh
+      # Branch builds (not published) get Settings switches for testing.
+      - run: chmod +x gradlew && ./gradlew assembleRelease testReleaseUnitTest --stacktrace -PtestToggles=${{ github.ref != 'refs/heads/main' }}
       - name: Lint (problems listed, never fails the build)
         continue-on-error: true
         run: |

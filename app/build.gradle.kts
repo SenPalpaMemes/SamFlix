@@ -36,6 +36,9 @@ android {
             ?: "https://api.github.com/repos/SenPalpaMemes/SamFlix-releases/releases/latest"}\"")
         // Test-only hook that lets the emulator test point the app at a fake server.
         buildConfigField("boolean", "DEMO_HOOK", (project.findProperty("demo") == "true").toString())
+        // Test builds (any branch but main, and the emulator test): extra switches for testing in Settings.
+        buildConfigField("boolean", "TEST_TOGGLES",
+            (project.findProperty("testToggles") == "true" || project.findProperty("demo") == "true").toString())
     }
 
     // The signing key isn't in the repository (it's public). The build service writes it

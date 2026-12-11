@@ -2,6 +2,11 @@ package tv.plexflix.app.player
 
 import android.app.AlertDialog
 import kotlinx.coroutines.CancellationException
+import android.os.Handler
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.video.VideoRendererEventListener
 import tv.plexflix.app.ui.showTv
 import android.content.Context
 import tv.plexflix.app.ui.Palette
@@ -11,6 +16,22 @@ import android.graphics.drawable.StateListDrawable
 import tv.plexflix.app.data.playerBadges
 import tv.plexflix.app.data.isAtmos
 import tv.plexflix.app.data.hdrBadges
+import tv.plexflix.app.BuildConfig
+import tv.plexflix.app.data.Decode
+import tv.plexflix.app.player.dovi.Dovi
+import tv.plexflix.app.player.dovi.DoviExtractorsFactory
+import tv.plexflix.app.player.dovi.DoviSession
+import tv.plexflix.app.player.dovi.NativeRpuConverter
+import tv.plexflix.app.data.Delivery
+import tv.plexflix.app.data.FilePicture
+import tv.plexflix.app.data.Look
+import tv.plexflix.app.data.PictureMenu
+import tv.plexflix.app.data.PictureOption
+import tv.plexflix.app.data.PictureRules
+import tv.plexflix.app.data.Plan4k
+import tv.plexflix.app.data.Plex
+import tv.plexflix.app.ui.DetailActivity
+import tv.plexflix.app.ui.DownloadStarter
 import androidx.media3.ui.DefaultTimeBar
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.ClipDrawable
@@ -116,6 +137,7 @@ class PlayerActivity : ComponentActivity() {
     private var bottomBar: LinearLayout? = null
     private lateinit var audioButton: TextView
     private lateinit var subtitleButton: TextView
+    private lateinit var pictureButton: TextView
     private lateinit var chapterButton: TextView
     private var timeBar: DefaultTimeBar? = null
     /** Where the progress bar's scrubber is while scrubbing, or -1 when not scrubbing. */
@@ -174,6 +196,31 @@ class PlayerActivity : ComponentActivity() {
     private var convertReason = ""
     private var triedConvert = false
     private var converting = false // the current stream is converted by the server
+
+    // Picture rules for the title playing (see PictureRules).
+    private var picture: FilePicture? = null
+    private var pictureMenu: PictureMenu? = null
+    private var pictureChoice: PictureOption? = null
+    private var delivery = Delivery.ORIGINAL
+    /** A 4K HEVC conversion: its picture (HDR10 or SDR) and bitrate; null otherwise. */
+    private var uhdStream: Plex.UhdStream? = null
+    /** The picture of a compressed 4K download being played. */
+    private var compressedLook = Look.SDR
+    /** Dolby Vision wouldn't start for this title: HDR is used instead. */
+    private var dvFailed = false
+    /** Set just before loading the HD copy in place of Dolby Vision-only 4K: why. */
+    private var hdRedirect: String? = null
+    private var hdReason = PictureRules.P5_TO_HD
+    private var measuredKbps = 0
+    private val codecSelector = PictureCodecSelector()
+    private val dolbyVisionDecoders by lazy { PictureCodecSelector.dolbyVisionDecoders() }
+    /** This playback's Dolby Vision Profile 7 → 8.1 conversion (see [DoviSession]). */
+    private var doviSession: DoviSession? = null
+    /** Seconds the player has been ready without showing a frame, while converting. */
+    private var noPictureSeconds = 0
+    private var firstFrameShown = false
+    /** The Picture choice made for each title, by rating key. */
+    private val pictureChoices by lazy { getSharedPreferences("picture_choice", MODE_PRIVATE) }
     private var maxQuality = 0 // best quality allowed by settings (index into QUALITIES)
     private var quality = 0 // quality in use now; a higher index is a lower quality
 
@@ -233,8 +280,9 @@ class PlayerActivity : ComponentActivity() {
         styleControls(dp)
         audioButton = trackButton(dp, "Audio") { chooseAudio() }
         subtitleButton = trackButton(dp, "Subtitles") { chooseSubtitles() }
+        pictureButton = trackButton(dp, "Picture") { choosePicture() }.apply { visibility = View.GONE }
         chapterButton = trackButton(dp, "Chapters") { chooseChapter() }.apply { visibility = View.GONE }
-        for (b in listOf(chapterButton, audioButton, subtitleButton)) b.id = View.generateViewId()
+        for (b in listOf(chapterButton, pictureButton, audioButton, subtitleButton)) b.id = View.generateViewId()
         // Title across the top; shown with the controls.
         topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -257,6 +305,7 @@ class PlayerActivity : ComponentActivity() {
                 marginEnd = (4 * dp).toInt()
             }
             controlsRight.addView(chapterButton, params())
+            controlsRight.addView(pictureButton, params())
             controlsRight.addView(audioButton, params())
             controlsRight.addView(subtitleButton, params())
         } else {
@@ -264,6 +313,7 @@ class PlayerActivity : ComponentActivity() {
             bottomBar = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 addView(chapterButton, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (10 * dp).toInt() })
+                addView(pictureButton, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (10 * dp).toInt() })
                 addView(audioButton)
                 addView(subtitleButton, LinearLayout.LayoutParams(-2, -2).apply { marginStart = (10 * dp).toInt() })
                 visibility = View.GONE
@@ -317,7 +367,7 @@ class PlayerActivity : ComponentActivity() {
             )) playerView.findViewById<View>(id)?.nextFocusDownId = bar.id
             bar.nextFocusDownId = audioButton.id
             bar.nextFocusUpId = androidx.media3.ui.R.id.exo_play_pause
-            for (b in listOf(chapterButton, audioButton, subtitleButton)) b.nextFocusUpId = bar.id
+            for (b in listOf(chapterButton, pictureButton, audioButton, subtitleButton)) b.nextFocusUpId = bar.id
         }
         timeBar?.addListener(object : TimeBar.OnScrubListener {
             override fun onScrubStart(timeBar: TimeBar, position: Long) { scrubPos = position }
@@ -341,7 +391,7 @@ class PlayerActivity : ComponentActivity() {
                     playerView.post {
                         val playPause = playerView.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause)
                         val inControls = currentFocus?.let { it === timeBar || it === playPause || isDescendant(it, playerView) } == true
-                        if (!inControls || currentFocus in listOf(chapterButton, audioButton, subtitleButton)) playPause?.requestFocus()
+                        if (!inControls || currentFocus in listOf(chapterButton, pictureButton, audioButton, subtitleButton)) playPause?.requestFocus()
                     }
                 }
                 placeSubtitles(visibility == View.VISIBLE)
@@ -885,7 +935,14 @@ class PlayerActivity : ComponentActivity() {
         // The picture as it will really be shown: Dolby Vision only on a Dolby Vision
         // setup, otherwise the HDR10/HLG picture in the file; nothing for a converted stream.
         val videoStream = part?.streams?.firstOrNull { it.streamType == 1 }
-        val hdr = if (!converting && videoStream != null) device.shownHdr(videoStream) else null
+        val hdr = when {
+            uhdStream != null -> uhdStream?.look?.badge
+            delivery == Delivery.COMPRESSED_DOWNLOAD -> compressedLook.badge
+            converting || videoStream == null -> null
+            // Dolby Vision from Profile 7 only once the converted track is really playing.
+            pictureChoice?.decode == Decode.CONVERT_TO_81 && doviSession?.converting != true -> Look.HDR10.badge
+            else -> pictureChoice?.look?.badge
+        }?.ifEmpty { null }
         val video = current.playerBadges().filter { it != "Atmos" && it != "7.1" && it != "5.1" } + listOfNotNull(hdr)
         val sound = ArrayList<String>()
         // Audio as a codec badge (EAC3, TrueHD+Atmos, AAC...) plus its channel layout.
@@ -1061,33 +1118,85 @@ class PlayerActivity : ComponentActivity() {
         val video = p.streams.firstOrNull { it.streamType == 1 }
         // A title in the local cache plays from the drive; nothing is streamed.
         localFile = app.downloads.localFileChecked(ratingKey)
+        val download = if (localFile != null) app.downloads.find(ratingKey) else null
 
-        // 4K plays only exactly as stored, never converted: the server can't make a 4K
-        // HDR or Dolby Vision copy, only HD SDR. So the device must handle the picture
-        // itself, or the viewer is pointed to the HD version.
-        // A download in a smaller version (HD, or converted) is checked as what it is.
-        val localSmaller = localFile != null && app.downloads.find(ratingKey)?.fourK == false
+        // A download in a smaller version (HD, or compressed) is checked as what it is.
+        val localSmaller = localFile != null && download?.fourK == false
         is4k = media.videoResolution.equals("4k", ignoreCase = true) && !localSmaller
+        val screen = device.screen
+        // Profile 7's FEL/MEL, from an earlier play (Plex doesn't say; the first RPU does).
+        val fp = FilePicture.of(video, media.videoResolution).let { f ->
+            if (f.dvProfile == 7) f.copy(dvElType = pictureChoices.getString("el:$ratingKey", "").orEmpty()) else f
+        }
+        picture = fp
+        uhdStream = null
+        dvFailed = false
+        measuredKbps = 0
+        val redirected = hdRedirect
+        hdRedirect = null
+        delivery = when {
+            redirected != null -> Delivery.HD_INSTEAD_OF_DOLBY_VISION
+            download != null && download.converted && download.convertLook.isNotEmpty() -> Delivery.COMPRESSED_DOWNLOAD
+            else -> Delivery.ORIGINAL
+        }
+        compressedLook = if (download?.convertLook == "HDR10") Look.HDR10 else Look.SDR
+        if (redirected != null) {
+            hdReason = redirected
+            notice(redirected, always = true, ms = 9000)
+        }
+
+        // 4K: played as stored, converted by the server at 4K (HEVC, keeping HDR10 for an
+        // HDR TV, made SDR for one without), or the HD copy instead (see PictureRules).
         if (is4k && video != null) {
-            val hdrFile = video.doviPresent || hdrBadges(video).isNotEmpty()
-            val problem = when {
-                !app.prefs.directPlay -> "Direct Play is turned off in Settings, and 4K can only be played directly."
-                device.needsDolbyVision(video) -> "This 4K version is in Dolby Vision, which this device doesn't support."
-                hdrFile && !device.hdr10 && !device.dolbyVision ->
-                    "This 4K version is in ${hdrBadges(video).joinToString(" / ")}, which this device or TV doesn't support."
-                !device.canDecode(video, 2160) -> "This device can't play 4K video (${describeVideo(video, media.videoResolution)})."
-                else -> null
+            val decodes = device.canDecode(video, 2160)
+            val hd = if (fp.dolbyVisionOnly || !screen.uhd) findHd(loaded) else null
+            val canDirect = app.prefs.directPlay || localFile != null
+            var plan = PictureRules.plan4k(fp, screen, fits = canDirect, hasHd = hd != null, decodes = decodes)
+            // Streamed as stored only when the connection can carry it.
+            if (plan is Plan4k.Direct && localFile == null && sourceKbps > 0) {
+                val measured = app.plex.probeKbps(p.key)
+                measuredKbps = measured
+                Log.i("SamFlix", "4K check: needs ${sourceKbps}kbps, connection measured ${measured}kbps")
+                if (measured in 1 until (sourceKbps * 1.15).toInt()) {
+                    plan = PictureRules.plan4k(fp, screen, fits = false, hasHd = hd != null, decodes = decodes)
+                }
             }
-            if (problem != null) {
-                Log.i("SamFlix", "4K blocked: $problem")
-                return offerHd(loaded, "Can't play 4K here", problem)
+            Log.i("SamFlix", "4K plan: $plan (file DV ${fp.dvProfile}.${fp.dvBlCompat} base ${fp.base}; TV $screen)")
+            when (val pl = plan) {
+                is Plan4k.Direct -> Unit
+                is Plan4k.Transcode -> {
+                    // A 4K download this TV can't show as it is: streamed converted instead.
+                    localFile = null
+                    uhdStream = Plex.UhdStream(pl.look, PictureRules.transcode4kKbps(measuredKbps, sourceKbps))
+                }
+                is Plan4k.PlayHd -> {
+                    // The 4K copy is Dolby Vision only: the HD copy, from the same point, no question.
+                    val other = hd ?: return fail(PictureRules.P5_ONLY)
+                    hdRedirect = pl.notice
+                    val from = if (resumeWanted) maxOf(loaded.viewOffset, other.viewOffset).takeIf { it > 0 } ?: -1L else -1L
+                    return load(other.ratingKey, resume = resumeWanted, startAtMs = if (startAtMs >= 0) startAtMs else from)
+                }
+                is Plan4k.OfferHd -> return offerHd(loaded, "Can't play 4K here", pl.reason)
+                is Plan4k.Refuse -> return refuse(pl.message)
             }
         }
 
+        val uhd = uhdStream
         if (localFile != null) {
             mustConvert = false
             triedConvert = true
             maxQuality = 0
+        } else if (uhd != null) {
+            mustConvert = true
+            triedConvert = true
+            maxQuality = 0
+            convertReason = if (uhd.look == Look.SDR && fp.hdr) "this TV doesn't support HDR" else "connection too slow for the full 4K file"
+            Log.i("SamFlix", "4K converted by the server: HEVC ${uhd.look} at ${uhd.kbps}kbps ($convertReason)")
+            notice(
+                if (uhd.look == Look.SDR && fp.hdr) "4K in SDR · this TV doesn't support HDR, so the server converts the picture"
+                else "Your connection can't carry the full 4K file · the server is compressing it" + if (uhd.look != Look.SDR) ", HDR kept" else "",
+                always = true, ms = 9000,
+            )
         } else {
             // Can this device show the file as it is? Checked before anything is streamed,
             // so the reason given is the real one (not the connection).
@@ -1103,25 +1212,15 @@ class PlayerActivity : ComponentActivity() {
             if (mustConvert) {
                 Log.i("SamFlix", "Can't play as-is: $convertReason")
                 notice("Converting on the server · $convertReason", always = true)
-            } else if (video != null && device.shownHdr(video) != null && !device.hdr10 && !device.dolbyVision) {
+            } else if (!is4k && fp.hdr && !screen.hdr) {
                 notice("This TV doesn't report HDR support, so colours may look flat", always = true)
             }
             triedConvert = mustConvert
             val setting = if (app.prefs.serverLocal) app.prefs.qualityLocal else app.prefs.qualityRemote
-            // Quality limits don't apply to 4K: it is played as stored or not at all.
+            // Quality limits don't apply to 4K (it's converted at 4K when it must be).
             maxQuality = if (is4k) 0 else setting.coerceIn(0, QUALITIES.lastIndex)
         }
         quality = maxQuality
-
-        // 4K is only streamed as-is when the connection can carry it. If it can't, say
-        // so up front instead of starting something that will keep stopping.
-        val plays4kDirect = localFile == null && !mustConvert && quality == 0 &&
-            media.videoResolution.equals("4k", ignoreCase = true) && sourceKbps > 0
-        if (plays4kDirect) {
-            val measured = app.plex.probeKbps(p.key)
-            Log.i("SamFlix", "4K check: needs ${sourceKbps}kbps, connection measured ${measured}kbps")
-            if (measured in 1 until (sourceKbps * 1.15).toInt()) return showTooSlow(loaded, measured)
-        }
 
         if (app.prefs.matchFrameRate && video != null && video.frameRate > 0f && matchRefreshRate(video.frameRate)) {
             delay(1800) // let the TV finish switching modes before the picture starts
@@ -1135,12 +1234,89 @@ class PlayerActivity : ComponentActivity() {
         start(startMs)
     }
 
-    /** Tells the viewer the connection can't carry this 4K title; offers the HD version or a download. */
-    private fun showTooSlow(title: PlexItem, measuredKbps: Int) {
-        val message = "This 4K version needs about ${sourceKbps / 1000} Mbps, and your connection to the server " +
-            "measured about ${measuredKbps / 1000} Mbps, so it would keep stopping to buffer. 4K isn't reduced " +
-            "in quality, because that would lose its HDR / Dolby Vision picture."
-        offerHd(title, "Internet too slow for 4K", message, offerDownload = true)
+    /** The best non-4K copy of [title] on the server, if any. */
+    private suspend fun findHd(title: PlexItem): PlexItem? = try {
+        app.plex.editions(title).filter { !it.media.firstOrNull()?.videoResolution.equals("4k", true) }
+            .sortedByDescending { heightOf(it.media.firstOrNull()?.videoResolution.orEmpty()) }
+            .firstOrNull { it.ratingKey != title.ratingKey }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    // ------------------------------------------------------------ picture (Dolby Vision / HDR)
+
+    /** Works out the Picture button for what is playing, and how Dolby Vision is decoded. */
+    private fun updatePicture() {
+        val fp = picture ?: return
+        val d = if (uhdStream != null) Delivery.TRANSCODE else if (converting && delivery == Delivery.ORIGINAL) null else delivery
+        val menu = if (d == null) PictureMenu(emptyList(), null, null) else PictureRules.menu(
+            fp, device.screen, d,
+            remembered = item?.ratingKey?.let { pictureChoices.getString(it, null) },
+            dvFailed = dvFailed,
+            transcodeLook = uhdStream?.look ?: compressedLook,
+            hdReason = hdReason,
+        )
+        pictureMenu = menu
+        pictureChoice = menu.selected
+        // Dolby Vision goes to the HEVC decoder (its HDR10 picture) unless Dolby Vision is picked;
+        // Profile 7 always does for now.
+        codecSelector.baseLayer = fp.dolbyVision && (menu.selected?.decode == Decode.BASE_LAYER || menu.selected == null ||
+            (fp.dvProfile == 7 && menu.selected?.decode != Decode.CONVERT_TO_81))
+        pictureButton.text = menu.lock?.label ?: "Picture"
+        pictureButton.visibility = if (menu.visible) View.VISIBLE else View.GONE
+        Log.i("SamFlix", "Picture: " + (menu.lock?.let { "locked ${it.label}: ${it.message}" }
+            ?: "${menu.options.joinToString { it.label }} (using ${menu.selected?.label ?: "none"})") +
+            ", Dolby Vision decoded as HEVC: ${codecSelector.baseLayer}, button ${if (menu.visible) "shown" else "hidden"}")
+    }
+
+    private fun choosePicture() {
+        val menu = pictureMenu ?: return
+        val lock = menu.lock
+        if (lock != null) {
+            val dialog = AlertDialog.Builder(this).setTitle(lock.label.removeSuffix(" 🔒")).setMessage(lock.message).setPositiveButton("OK", null)
+            if (lock.offerDownload && app.prefs.cacheEnabled) dialog.setNeutralButton("Download") { _, _ -> downloadOriginal() }
+            dialog.showTv()
+            return
+        }
+        val options = menu.options
+        pick("Picture", options.map { it.label }, options.indexOf(menu.selected)) { which ->
+            val chosen = options[which]
+            if (chosen == menu.selected) return@pick
+            item?.ratingKey?.let { pictureChoices.edit().putString(it, chosen.id).apply() }
+            Log.i("SamFlix", "Picture chosen: ${chosen.label}")
+            updatePicture()
+            player?.let { restartAt(it.currentPosition) }
+        }
+    }
+
+    /** Opens the download choices for this title with the full-quality original selected. */
+    private fun downloadOriginal() {
+        val key = item?.ratingKey ?: return
+        DownloadStarter.offerOriginalFor = key
+        DetailActivity.details(this, key)
+        finish()
+    }
+
+    /** The first RPU said FEL or MEL: the Picture choice's name says so from now on (and next time). */
+    private fun dolbyVisionLayer(el: String) {
+        val fp = picture ?: return
+        if (fp.dvProfile != 7 || fp.dvElType == el) return
+        picture = fp.copy(dvElType = el)
+        item?.ratingKey?.let { pictureChoices.edit().putString("el:$it", el).apply() }
+        updatePicture()
+    }
+
+    /** Dolby Vision didn't start: carry on in HDR (the next choice), saying so. */
+    private fun dolbyVisionFailed(restartFrom: Long?) {
+        val fp = picture ?: return
+        val (_, message) = PictureRules.afterDolbyVisionFailure(fp, device.screen) ?: return
+        dvFailed = true
+        updatePicture()
+        Log.w("SamFlix", "Dolby Vision failed: $message")
+        notice(message, always = true, ms = 9000)
+        if (restartFrom != null) restartAt(restartFrom)
     }
 
     /**
@@ -1149,13 +1325,7 @@ class PlayerActivity : ComponentActivity() {
      */
     private fun offerHd(title: PlexItem, heading: String, reason: String, offerDownload: Boolean = false) {
         lifecycleScope.launch {
-            val hd = try {
-                app.plex.editions(title).filter { !it.media.firstOrNull()?.videoResolution.equals("4k", true) }
-                    .sortedByDescending { heightOf(it.media.firstOrNull()?.videoResolution.orEmpty()) }
-                    .firstOrNull { it.ratingKey != title.ratingKey }
-            } catch (e: Exception) {
-                null
-            }
+            val hd = findHd(title)
             val canDownload = offerDownload && app.prefs.cacheEnabled && app.downloads.shownStorage != null
             val message = reason + when {
                 hd != null -> "\n\nThe HD version of this title will play on this device."
@@ -1212,7 +1382,17 @@ class PlayerActivity : ComponentActivity() {
         // A file already under the bitrate limit is played untouched.
         val direct = !mustConvert && (q.kbps == 0 || sourceKbps in 1..q.kbps)
         converting = !direct
+        updatePicture()
+        if (openPictureForTest) {
+            openPictureForTest = false
+            lifecycleScope.launch {
+                delay(5000)
+                if (pictureButton.visibility == View.VISIBLE) choosePicture()
+            }
+        }
+        val uhd = uhdStream
         streamInfo.text = when {
+            uhd != null -> "Compressed by server · 4K ${if (uhd.look == Look.SDR) "SDR" else "HDR10"} · ${uhd.kbps / 1000} Mbps"
             direct && localFile != null -> "Playing from download"
             direct -> "Direct Play"
             convertReason.isNotEmpty() -> "Converted by server · $convertReason"
@@ -1265,10 +1445,25 @@ class PlayerActivity : ComponentActivity() {
                     drawn -> "${sub.title} from OpenSubtitles, drawn by the app"
                     else -> "${sub.title} burnt in by the server"
                 })
-                val decision = app.plex.transcodeDecision(key, streamSession, q, mode, viewing)
+                val decision = app.plex.transcodeDecision(key, streamSession, q, mode, viewing, uhd)
                 Log.i("SamFlix", "Server conversion decision: $decision")
+                // 4K is never sent as H.264: a server that can't make HEVC (it needs hardware
+                // encoding, and HEVC turned on in its Transcoder settings) can't play it this way.
+                if (uhd != null && !decision.hevcOk) {
+                    Log.w("SamFlix", "Server won't make 4K HEVC (video ${decision.videoDecision} ${decision.videoCodec}): not playing that")
+                    app.plex.stopTranscode(streamSession)
+                    item?.let { title ->
+                        offerHd(
+                            title, "Can't convert 4K here",
+                            "The Plex server can't make a 4K HEVC version of this film. It needs hardware-accelerated " +
+                                "transcoding with \"Enable HEVC video Encoding\" turned on in its Transcoder settings.",
+                            offerDownload = uhd.look != Look.SDR,
+                        )
+                    }
+                    return@launch
+                }
                 val mediaItem = MediaItem.Builder()
-                    .setUri(app.plex.transcodeUrl(key, streamSession, q, mode, viewing))
+                    .setUri(app.plex.transcodeUrl(key, streamSession, q, mode, viewing, uhd))
                     .setMimeType(MimeTypes.APPLICATION_M3U8)
                     .build()
                 startPlayer(mediaItem, positionMs)
@@ -1583,6 +1778,20 @@ class PlayerActivity : ComponentActivity() {
         // over if the first one fails (e.g. Dolby Vision -> its HDR10 base layer).
         val passthrough = app.prefs.passthrough
         val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildVideoRenderers(
+                context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector, enableDecoderFallback: Boolean,
+                eventHandler: Handler, eventListener: VideoRendererEventListener, allowedVideoJoiningTimeMs: Long, out: ArrayList<Renderer>,
+            ) {
+                // The standard set, with the first (MediaCodec) renderer swapped for ours.
+                val standard = ArrayList<Renderer>()
+                super.buildVideoRenderers(
+                    context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener,
+                    allowedVideoJoiningTimeMs, standard,
+                )
+                out.add(PictureVideoRenderer.build(context, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, allowedVideoJoiningTimeMs))
+                out.addAll(standard.drop(1))
+            }
+
             override fun buildAudioSink(
                 context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean,
             ): AudioSink? {
@@ -1597,6 +1806,8 @@ class PlayerActivity : ComponentActivity() {
         }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
+            // Dolby Vision decoded as HEVC when wanted (Profile 7; "HDR" picked on the Picture button).
+            .setMediaCodecSelector(codecSelector)
 
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent("SamFlix")
@@ -1605,7 +1816,28 @@ class PlayerActivity : ComponentActivity() {
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(30_000)
         // Keep trying a failed chunk several times before giving up on it.
-        val sources = DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http))
+        // Dolby Vision Profile 7 → 8.1 on the device, when that's the Picture choice (direct
+        // play and original downloads only: a converted stream is plain HEVC).
+        val convertDv = !converting && pictureChoice?.decode == Decode.CONVERT_TO_81 && Dovi.available
+        val forceFail = (BuildConfig.TEST_TOGGLES || BuildConfig.DEMO_HOOK) && app.prefs.testDvFail
+        val session = DoviSession(
+            wanted = convertDv,
+            newConverter = { NativeRpuConverter() },
+            forceFailure = forceFail,
+            logTiming = BuildConfig.DEBUG || BuildConfig.TEST_TOGGLES || BuildConfig.DEMO_HOOK,
+            onElType = { el -> runOnUiThread { dolbyVisionLayer(el) } },
+            onFailure = { why ->
+                runOnUiThread {
+                    Log.w("SamFlix", "Dolby Vision conversion failing: $why")
+                    if (doviSession?.wanted == true && !dvFailed) dolbyVisionFailed(player?.currentPosition ?: 0L)
+                }
+            },
+        )
+        doviSession = session
+        noPictureSeconds = 0
+        firstFrameShown = false
+        if (convertDv) Log.i("SamFlix", "Dolby Vision: Profile 7 will be converted to 8.1 on this device${if (forceFail) " (test: made to fail)" else ""}")
+        val sources = DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http), DoviExtractorsFactory(session))
             .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(8))
         // Buffer well ahead so short drops in the connection go unnoticed.
         val loadControl = DefaultLoadControl.Builder()
@@ -1624,6 +1856,15 @@ class PlayerActivity : ComponentActivity() {
             true,
         )
         p.addListener(listener)
+        // The player quietly moves on to the HEVC decoder if the Dolby Vision one won't start.
+        p.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                Log.i("SamFlix", "Video decoder: $decoderName")
+                if (!converting && !dvFailed && pictureChoice?.look == Look.DOLBY_VISION && dolbyVisionDecoders.isNotEmpty() && decoderName !in dolbyVisionDecoders) {
+                    dolbyVisionFailed(restartFrom = null)
+                }
+            }
+        })
         p.setMediaItem(mediaItem, startMs)
         p.playWhenReady = true
         p.prepare()
@@ -1677,6 +1918,13 @@ class PlayerActivity : ComponentActivity() {
                     notice("Waiting for the Plex server…", always = true, ms = 120_000)
                 }
                 if (item != null && localFile == null && app.prefs.autoQuality) checkQuality(p)
+                // Converted Dolby Vision that's ready to play but shows no picture: HDR10 instead.
+                if (doviSession?.wanted == true && !firstFrameShown && !dvFailed && p.playbackState == Player.STATE_READY && p.playWhenReady) {
+                    if (++noPictureSeconds >= DV_START_TIMEOUT_S) {
+                        Log.w("SamFlix", "Dolby Vision: no picture ${noPictureSeconds}s after the player was ready")
+                        dolbyVisionFailed(p.currentPosition)
+                    }
+                }
             }
         }
     }
@@ -1685,6 +1933,10 @@ class PlayerActivity : ComponentActivity() {
         override fun onCues(cueGroup: CueGroup) {
             // A converted stream's subtitle is drawn from the app's own copy instead.
             if (!overlay.active) showCues(cueGroup.cues)
+        }
+
+        override fun onRenderedFirstFrame() {
+            firstFrameShown = true
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -1768,7 +2020,23 @@ class PlayerActivity : ComponentActivity() {
                 return restartAt(position)
             }
             val network = error.errorCode in 2000..2999
+            val fp = picture
             when {
+                // Dolby Vision wouldn't play: carry on in HDR, saying so.
+                !network && !converting && !dvFailed && pictureChoice?.look == Look.DOLBY_VISION &&
+                    fp != null && PictureRules.afterDolbyVisionFailure(fp, device.screen) != null -> dolbyVisionFailed(position)
+                // 4K that won't play as stored here: the server converts it at 4K instead.
+                !network && is4k && localFile == null && uhdStream == null && fp != null && !fp.dolbyVisionOnly && device.screen.uhd -> {
+                    val plan = PictureRules.plan4k(fp, device.screen, fits = false, hasHd = true, decodes = false)
+                    if (plan is Plan4k.Transcode) {
+                        uhdStream = Plex.UhdStream(plan.look, PictureRules.transcode4kKbps(measuredKbps, sourceKbps))
+                        mustConvert = true
+                        triedConvert = true
+                        convertReason = "this device couldn't play the 4K file as stored (${error.errorCodeName})"
+                        updatePicture()
+                        restartAt(position)
+                    } else item?.let { title -> offerHd(title, "Can't play 4K here", "This device couldn't play the 4K version (${error.errorCodeName}).") }
+                }
                 // A dropped connection (Wi-Fi blip, the server restarting): keep reconnecting
                 // for a minute and a half, waiting a little longer each time.
                 network && retries < NETWORK_RETRIES -> {
@@ -1881,11 +2149,42 @@ class PlayerActivity : ComponentActivity() {
         }
 
         // 4K is never lowered: if it keeps stalling, offer the HD version instead.
+        // 4K is kept 4K: the full file gives way to a 4K conversion (HDR kept on an HDR TV),
+        // which steps down in bitrate; only after that is the HD version offered.
         if (is4k && localFile == null) {
             if ((slowStart || stuck || stalls.size >= 2) && !slowOffered) {
-                slowOffered = true
                 val title = item ?: return
-                offerHdWhilePlaying(title, estimateKbps.toInt())
+                val fp = picture
+                val uhd = uhdStream
+                val position = p.currentPosition
+                val plan = if (fp != null && uhd == null && !fp.dolbyVisionOnly) PictureRules.plan4k(fp, device.screen, fits = false, hasHd = true) else null
+                when {
+                    plan is Plan4k.Transcode -> {
+                        stalls.clear()
+                        uhdStream = Plex.UhdStream(plan.look, PictureRules.transcode4kKbps(estimateKbps.toInt(), sourceKbps))
+                        mustConvert = true
+                        triedConvert = true
+                        convertReason = "connection too slow for the full 4K file"
+                        updatePicture()
+                        Log.i("SamFlix", "4K stalling: switching to a 4K conversion at ${uhdStream?.kbps}kbps")
+                        notice(
+                            "Connection too slow for the full 4K file · the server is compressing it" + if (plan.look != Look.SDR) ", HDR kept" else "",
+                            always = true, ms = 9000,
+                        )
+                        restartAt(position, automatic = true)
+                    }
+                    uhd != null && PictureRules.lower4kKbps(uhd.kbps) < uhd.kbps -> {
+                        stalls.clear()
+                        uhdStream = uhd.copy(kbps = PictureRules.lower4kKbps(uhd.kbps))
+                        Log.i("SamFlix", "4K conversion stalling: down to ${uhdStream?.kbps}kbps")
+                        notice("Connection struggling · 4K now at ${uhdStream!!.kbps / 1000} Mbps", always = true)
+                        restartAt(position, automatic = true)
+                    }
+                    else -> {
+                        slowOffered = true
+                        offerHdWhilePlaying(title, estimateKbps.toInt())
+                    }
+                }
             }
             return
         }
@@ -2201,6 +2500,15 @@ class PlayerActivity : ComponentActivity() {
         overlay.invalidate()
     }
 
+    /** Can't be played on this TV at all: says why, and closes when it's read. */
+    private fun refuse(message: String) {
+        Log.w("SamFlix", "Not playable here: $message")
+        AlertDialog.Builder(this).setTitle("Can't play this here").setMessage(message)
+            .setPositiveButton("OK") { _, _ -> finish() }
+            .setOnCancelListener { finish() }
+            .showTv()
+    }
+
     private fun fail(message: String) {
         Log.w("SamFlix", "Player closing: $message")
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -2485,9 +2793,15 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_STILL_WATCHING_ANSWER_MS = "stillWatchingAnswerMs"
         /** How long "Are you still watching?" waits for an answer. */
         private const val STILL_WATCHING_ANSWER_MS = 5 * 60_000L
+        /** Converted Dolby Vision showing no picture this long after the player is ready: HDR10 instead. */
+        private const val DV_START_TIMEOUT_S = 12
 
         /** Automated tests only: plays [ratingKey] with shorter still-watching times (0 keeps the normal ones). */
-        fun playForTest(ctx: Context, ratingKey: String, stillWatchingMs: Long, answerMs: Long) {
+        /** Automated tests only: open the Picture button's choices a few seconds into playback. */
+        @Volatile var openPictureForTest = false
+
+        fun playForTest(ctx: Context, ratingKey: String, stillWatchingMs: Long, answerMs: Long, openPicture: Boolean = false) {
+            openPictureForTest = openPicture
             val i = Intent(ctx, PlayerActivity::class.java).putExtra(EXTRA_KEY, ratingKey).putExtra(EXTRA_RESUME, false)
             if (stillWatchingMs > 0) i.putExtra(EXTRA_STILL_WATCHING_MS, stillWatchingMs)
             if (answerMs > 0) i.putExtra(EXTRA_STILL_WATCHING_ANSWER_MS, answerMs)

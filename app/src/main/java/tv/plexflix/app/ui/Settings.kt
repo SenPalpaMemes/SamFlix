@@ -122,6 +122,13 @@ fun SettingsScreen(onSignOut: () -> Unit, onSwitchServer: () -> Unit) {
         SettingLine("Playback"),
         SettingLine("Show format badges", "4K, HD, Dolby Vision, Atmos and so on, in the top-left corner for a few seconds when playback starts.",
             onOff(prefs.playerBadges), change { prefs.playerBadges = !prefs.playerBadges }),
+        SettingLine("Dolby Vision for UHD Blu-ray remuxes",
+            "Converts the Dolby Vision in UHD Blu-ray copies on this device, so a Dolby Vision TV shows it. Off plays them in HDR10.",
+            onOff(prefs.dvP7), change { prefs.dvP7 = !prefs.dvP7 }),
+        *(if (BuildConfig.TEST_TOGGLES) arrayOf(
+            SettingLine("Test: make Dolby Vision conversion fail", "Test builds only. Checks that playback falls back to HDR10.",
+                onOff(prefs.testDvFail), change { prefs.testDvFail = !prefs.testDvFail }),
+        ) else emptyArray()),
         SettingLine("Play next episode automatically", "", onOff(prefs.autoPlayNext), change { prefs.autoPlayNext = !prefs.autoPlayNext }),
         SettingLine("Ask if I'm still watching after",
             "Episodes playing one after another with no remote press. With no answer in 5 minutes, playback stops and the TV can sleep.",
@@ -169,6 +176,9 @@ fun SettingsScreen(onSignOut: () -> Unit, onSwitchServer: () -> Unit) {
             prefs.serverName ?: "—", onSwitchServer),
         SettingLine("Sign out", "", "", onSignOut),
         SettingLine("SamFlix version ${BuildConfig.VERSION_NAME} (${BuildConfig.COMMIT})"),
+        SettingLine("Open-source software",
+            "Uses libdovi by quietvoid (MIT licence) for Dolby Vision, AndroidX Media3 (Apache 2.0) for playback and " +
+                "Jellyfin's FFmpeg audio decoder (GPLv3).", "", {}),
         SettingLine("Check for updates",
             if (prefs.lastUpdateCheck > 0) "Last checked ${android.text.format.DateUtils.getRelativeTimeSpanString(prefs.lastUpdateCheck)}. Updates come from GitHub."
             else "Updates come from GitHub.",

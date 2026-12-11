@@ -6,3 +6,7 @@ local.properties
 
 # The signing key comes from a repository secret, never the repository
 *.jks
+
+# Built by CI from native/dovi (cargo-ndk), never committed
+app/src/main/jniLibs/
+native/dovi/target/

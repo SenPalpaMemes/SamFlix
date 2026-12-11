@@ -237,7 +237,7 @@ val SUPPORTED_TYPES = setOf("movie", "show", "season", "episode", "collection")
  * Format badges for a title's details page, like the Plex app shows: resolution,
  * HDR type, video codec, audio format and channel layout.
  */
-fun PlexItem.badges(): List<String> {
+fun PlexItem.badges(screen: Screen? = null): List<String> {
     val m = media.firstOrNull() ?: return emptyList()
     val streams = m.parts.firstOrNull()?.streams.orEmpty()
     val video = streams.firstOrNull { it.streamType == 1 }
@@ -245,7 +245,9 @@ fun PlexItem.badges(): List<String> {
     val out = ArrayList<String>()
     // Plain words people know from other services, rather than the technical names.
     resolutionBadge(m.videoResolution)?.let(out::add)
-    out.addAll(hdrBadges(video))
+    // On a known TV: the picture as it will be shown there (see PictureRules), so the page
+    // agrees with the player. Otherwise everything the file carries.
+    out.addAll(if (screen != null) PictureRules.shownBadges(FilePicture.of(video, m.videoResolution), screen) else hdrBadges(video))
     when ((video?.codec ?: m.videoCodec).lowercase()) {
         // HEVC files are smaller for the same picture, so they cope better with a slow connection.
         "hevc", "h265", "av1" -> out.add("Optimized")

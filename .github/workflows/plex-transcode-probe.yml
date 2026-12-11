@@ -1,0 +1,26 @@
+name: Plex transcode probe
+# Run by hand: SamFlix's 4K HEVC requests against a real Plex Media Server.
+on:
+  workflow_dispatch:
+  # A new workflow can't be started by hand until it's on main: on this branch it also runs
+  # when the probe itself changes.
+  push:
+    branches: [feature/picture-button]
+    paths: [tools/plex_transcode_probe.sh, .github/workflows/plex-transcode-probe.yml]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: The app's requests (written by the unit test)
+        run: chmod +x gradlew && ./gradlew testReleaseUnitTest --tests '*PictureTest*' && cat app/build/picture-profiles.txt
+      - name: Tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Probe
+        run: bash tools/plex_transcode_probe.sh

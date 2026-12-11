@@ -132,7 +132,7 @@ private fun DownloadRow(d: Download, focus: FocusRequester?, onOpen: () -> Unit,
 }
 
 /** A download chooser being offered: what for, and the choices. */
-internal class Offer(val heading: String, val choices: List<DownloadChoice>)
+internal class Offer(val heading: String, val choices: List<DownloadChoice>, val preferred: Int = -1, val replace: Boolean = false)
 
 /**
  * Works out how a title (or a season) can be downloaded and either starts straight away
@@ -145,7 +145,11 @@ class DownloadStarter(private val app: tv.plexflix.app.App, private val ctx: and
         private set
     internal var offer by mutableStateOf<Offer?>(null)
 
-    suspend fun start(items: List<PlexItem>, heading: String, alwaysAsk: Boolean = false) {
+    /**
+     * [originalFirst]: the full-quality original is selected first (from the player's Picture
+     * button), and picking replaces a compressed download already on the drive.
+     */
+    suspend fun start(items: List<PlexItem>, heading: String, alwaysAsk: Boolean = false, originalFirst: Boolean = false) {
         if (checking || items.isEmpty()) return
         checking = true
         val choices = try {
@@ -158,6 +162,9 @@ class DownloadStarter(private val app: tv.plexflix.app.App, private val ctx: and
         } finally {
             checking = false
         }
+        android.util.Log.i("SamFlix", "Download choices: " + choices.joinToString { c ->
+            "${c.title} [${c.detail}]" + (c.blocked?.let { " (can't: $it)" } ?: "")
+        })
         if (choices.isEmpty()) {
             toast("Couldn't find a file to download for this title.")
             return
@@ -166,18 +173,30 @@ class DownloadStarter(private val app: tv.plexflix.app.App, private val ctx: and
         val space = app.downloads.shownSpaceForNew()
         val usable = choices.filter { it.blocked == null && it.bytes <= space }
         // One version, nothing smaller to offer, and it fits: no need to ask.
-        if (!alwaysAsk && choices.size == 1 && usable.size == 1) return pick(usable[0])
-        offer = Offer(heading, choices)
+        if (!alwaysAsk && !originalFirst && choices.size == 1 && usable.size == 1) return pick(usable[0])
+        val preferred = if (!originalFirst) -1 else choices.indexOfFirst { c -> c.plans.all { it.fourK && it.convertResolution.isEmpty() } }
+        offer = Offer(heading, choices, preferred, replace = originalFirst)
     }
 
     fun pick(choice: DownloadChoice) {
+        val replacing = offer?.replace == true
         offer = null
+        if (replacing) for (plan in choice.plans) {
+            // Swapping a compressed download for the original.
+            val had = app.downloads.find(plan.item.ratingKey)
+            if (had != null && had.converted) app.downloads.remove(plan.item.ratingKey)
+        }
         var problem: String? = null
         for (plan in choice.plans) problem = app.downloads.enqueue(plan) ?: problem
         problem?.let(::toast)
     }
 
     private fun toast(text: String) = Toast.makeText(ctx, text, Toast.LENGTH_LONG).show()
+
+    companion object {
+        /** A title whose details page should open its download choices, original first. */
+        @Volatile var offerOriginalFor: String? = null
+    }
 }
 
 @Composable
@@ -206,7 +225,8 @@ private fun DownloadChooser(offer: Offer, onPick: (DownloadChoice) -> Unit, onDi
                 "${formatSize(space)} free for downloads on ${storage?.label ?: "the drive"}",
                 Modifier.padding(top = 4.dp, bottom = 12.dp), size = 13.sp, color = Palette.Dim,
             )
-            val firstUsable = offer.choices.indexOfFirst { it.blocked == null && it.bytes <= space }.coerceAtLeast(0)
+            val firstUsable = offer.preferred.takeIf { i -> offer.choices.getOrNull(i)?.let { it.blocked == null && it.bytes <= space } == true }
+                ?: offer.choices.indexOfFirst { it.blocked == null && it.bytes <= space }.coerceAtLeast(0)
             offer.choices.forEachIndexed { i, c ->
                 val problem = c.blocked ?: if (c.bytes > space) {
                     "Not enough space: needs ${formatSize(c.bytes)}${if (c.estimated) " or so" else ""}, " +
@@ -266,6 +286,13 @@ fun DownloadPill(item: PlexItem, compact: Boolean = false, modifier: Modifier = 
     val scope = rememberCoroutineScope()
     val starter = rememberDownloadStarter()
     val heading = if (item.isEpisode) "Download ${item.episodeLabel}  ${item.title}" else "Download ${item.title}"
+    // Opened from the player's Picture button: offer the full-quality original straight away.
+    LaunchedEffect(item.ratingKey) {
+        if (!compact && DownloadStarter.offerOriginalFor == item.ratingKey) {
+            DownloadStarter.offerOriginalFor = null
+            starter.start(listOf(item), heading, alwaysAsk = true, originalFirst = true)
+        }
+    }
     val onClick: () -> Unit = {
         when {
             d == null -> scope.launch { starter.start(listOf(item), heading) }
