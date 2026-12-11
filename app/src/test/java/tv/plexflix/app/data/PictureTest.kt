@@ -267,4 +267,62 @@ class PictureTest {
         )
         assertTrue(out.length() > 0)
     }
+
+    // ---- Profile 7 converted to 8.1 on the device
+
+    private val dvP7Tv = dvTv.copy(p7ToDolbyVision = true)
+
+    @Test fun p7_dvTvThatConverts_offersConvertedDolbyVisionFirst() {
+        val opts = PictureRules.options(p7, dvP7Tv)
+        assertEquals(listOf("Dolby Vision (Profile 7 → 8.1)", "HDR (HDR10)"), opts.map { it.label })
+        assertEquals(Decode.CONVERT_TO_81, opts[0].decode)
+        assertEquals(Decode.BASE_LAYER, opts[1].decode)
+        assertEquals("dv", PictureRules.menu(p7, dvP7Tv, Delivery.ORIGINAL).selected?.id)
+        assertEquals(Plan4k.Direct(Look.DOLBY_VISION), PictureRules.plan4k(p7, dvP7Tv, fits = true, hasHd = true))
+    }
+
+    @Test fun p7_felMelLabels() {
+        assertEquals("Dolby Vision (FEL → Profile 8.1)", PictureRules.options(p7.copy(dvElType = "FEL"), dvP7Tv)[0].label)
+        assertEquals("Dolby Vision (MEL → Profile 8.1)", PictureRules.options(p7.copy(dvElType = "MEL"), dvP7Tv)[0].label)
+    }
+
+    @Test fun p7_rememberedHdrWins() =
+        assertEquals("hdr", PictureRules.menu(p7, dvP7Tv, Delivery.ORIGINAL, remembered = "hdr").selected?.id)
+
+    @Test fun p7_killSwitchAndEligibility() {
+        assertTrue(PictureRules.p7ToDolbyVision(dolbyVisionTv = true, decoderTakesProfile8 = true, converterLoaded = true, settingOn = true))
+        assertFalse(PictureRules.p7ToDolbyVision(true, true, true, settingOn = false))
+        assertFalse(PictureRules.p7ToDolbyVision(true, decoderTakesProfile8 = false, converterLoaded = true, settingOn = true))
+        assertFalse(PictureRules.p7ToDolbyVision(true, true, converterLoaded = false, settingOn = true))
+        assertFalse(PictureRules.p7ToDolbyVision(dolbyVisionTv = false, decoderTakesProfile8 = true, converterLoaded = true, settingOn = true))
+        // Off: Profile 7 plays as HDR10, as before.
+        assertEquals(listOf("HDR (HDR10)"), labels(p7, dvP7Tv.copy(p7ToDolbyVision = false)))
+    }
+
+    @Test fun p7_hdr10Tv_neverOffersConversion() {
+        assertEquals(listOf("HDR (HDR10)"), labels(p7, hdrTv.copy(p7ToDolbyVision = true)))
+        assertFalse(PictureRules.menu(p7, hdrTv, Delivery.ORIGINAL).visible)
+    }
+
+    @Test fun p7_conversionFailure_fallsBackToHdr10() {
+        val (next, notice) = PictureRules.afterDolbyVisionFailure(p7, dvP7Tv)!!
+        assertEquals("hdr", next.id)
+        assertEquals("Dolby Vision didn't start on this TV, so it's playing in HDR10.", notice)
+        val m = PictureRules.menu(p7, dvP7Tv, Delivery.ORIGINAL, remembered = "dv", dvFailed = true)
+        assertEquals(listOf("HDR (HDR10)"), m.options.map { it.label })
+        assertEquals(Decode.BASE_LAYER, m.selected?.decode)
+    }
+
+    @Test fun p7_neverConvertedInTranscodesOrCompressedDownloads() {
+        assertEquals("HDR (HDR10) 🔒", PictureRules.menu(p7, dvP7Tv, Delivery.TRANSCODE, transcodeLook = Look.HDR10).lock?.label)
+        assertEquals("HDR (HDR10) 🔒", PictureRules.menu(p7, dvP7Tv, Delivery.COMPRESSED_DOWNLOAD, transcodeLook = Look.HDR10).lock?.label)
+        assertTrue(PictureRules.menu(p7, dvP7Tv, Delivery.TRANSCODE, transcodeLook = Look.HDR10).lock!!.message.contains("Dolby Vision"))
+        // Where the original wouldn't be Dolby Vision either, the lock doesn't promise it.
+        assertFalse(PictureRules.menu(p7, dvTv, Delivery.TRANSCODE, transcodeLook = Look.HDR10).lock!!.message.contains("Dolby Vision"))
+    }
+
+    @Test fun p7_badges() {
+        assertEquals(listOf("Dolby Vision", "HDR10"), PictureRules.shownBadges(p7, dvP7Tv))
+        assertEquals(listOf("HDR10"), PictureRules.shownBadges(p7, dvTv))
+    }
 }

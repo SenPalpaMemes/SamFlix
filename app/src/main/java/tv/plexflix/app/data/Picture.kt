@@ -10,8 +10,9 @@ package tv.plexflix.app.data
  *    Profile 5 correctly at all (it has no ordinary picture underneath).
  *  - A conversion keeps HDR10 only as 10-bit HEVC for a client that says it shows HDR;
  *    otherwise the server converts the picture to SDR (tone mapping).
- *  - Profile 7 (UHD Blu-ray) is played from its HDR10 base layer by an ordinary HEVC decoder,
- *    on every TV, until live conversion to Profile 8.1 exists ([Decode.CONVERT_TO_81]).
+ *  - Profile 7 (UHD Blu-ray) is converted on the device to Profile 8.1 for a Dolby Vision TV
+ *    that can take it ([Screen.p7ToDolbyVision], [Decode.CONVERT_TO_81]); otherwise it's played
+ *    from its HDR10 base layer by an ordinary HEVC decoder.
  */
 
 /** What the screen and device can show. */
@@ -21,6 +22,11 @@ data class Screen(
     val hlg: Boolean = hdr10,
     /** The TV takes a 3840x2160 picture and the device decodes 4K 10-bit HEVC. */
     val uhd: Boolean,
+    /**
+     * Profile 7 can be shown in Dolby Vision here: converted on the device to Profile 8.1 (the
+     * setting is on, the converter loaded and the Dolby Vision decoder takes Profile 8).
+     */
+    val p7ToDolbyVision: Boolean = false,
 ) {
     val hdr: Boolean get() = hdr10 || dolbyVision
 }
@@ -44,6 +50,8 @@ data class FilePicture(
     val transfer: String = "",
     val hdr10Plus: Boolean = false,
     val uhd: Boolean,
+    /** Profile 7's enhancement layer, "FEL" or "MEL", once read from the first RPU ("" until then). */
+    val dvElType: String = "",
 ) {
     val dolbyVision: Boolean get() = dvProfile >= 0
 
@@ -69,6 +77,7 @@ data class FilePicture(
     /** "Dolby Vision (Profile 8.1)", "Dolby Vision (Profile 5)"... */
     val dolbyVisionLabel: String
         get() = when {
+            dvProfile == 7 -> if (dvElType.isEmpty()) "Dolby Vision (Profile 7 → 8.1)" else "Dolby Vision ($dvElType → Profile 8.1)"
             dvProfile == 8 && dvBlCompat in setOf(1, 2, 4) -> "Dolby Vision (Profile 8.$dvBlCompat)"
             dvProfile >= 0 -> "Dolby Vision (Profile $dvProfile)"
             else -> "Dolby Vision"
@@ -90,7 +99,7 @@ enum class Decode {
     NATIVE,
     /** Dolby Vision played by the HEVC decoder: its HDR10/HLG/SDR base layer only. */
     BASE_LAYER,
-    /** Future: Profile 7 converted to 8.1 on the device (libdovi). Not offered yet. */
+    /** Profile 7 converted to 8.1 on the device (libdovi), for the Dolby Vision decoder. */
     CONVERT_TO_81,
 }
 
@@ -160,8 +169,10 @@ object PictureRules {
             if (screen.dolbyVision) out += PictureOption("dv", file.dolbyVisionLabel, Look.DOLBY_VISION, Decode.NATIVE)
             return out
         }
-        // Profile 7 plays from its HDR10 base on every TV for now; a converted option
-        // (Decode.CONVERT_TO_81, "Dolby Vision (FEL → Profile 8.1)") is added here later.
+        // Profile 7: converted to 8.1 on the device where that works; otherwise HDR10 only.
+        if (file.dvProfile == 7 && screen.dolbyVision && screen.p7ToDolbyVision) {
+            out += PictureOption("dv", file.dolbyVisionLabel, Look.DOLBY_VISION, Decode.CONVERT_TO_81)
+        }
         if (file.dolbyVision && file.dvProfile != 7 && screen.dolbyVision) {
             out += PictureOption("dv", file.dolbyVisionLabel, Look.DOLBY_VISION, Decode.NATIVE)
         }
@@ -176,6 +187,18 @@ object PictureRules {
         out += PictureOption(if (shown == Look.SDR) "sdr" else "hdr", shown.label, shown, decode)
         return out
     }
+
+    /**
+     * Whether Profile 7 can be converted to Dolby Vision Profile 8.1 on this device: a Dolby
+     * Vision TV, a Dolby Vision decoder that takes Profile 8, the converter loaded, and the
+     * "Dolby Vision for UHD Blu-ray remuxes" setting on (the kill switch).
+     */
+    fun p7ToDolbyVision(dolbyVisionTv: Boolean, decoderTakesProfile8: Boolean, converterLoaded: Boolean, settingOn: Boolean): Boolean =
+        dolbyVisionTv && decoderTakesProfile8 && converterLoaded && settingOn
+
+    /** The original, played here as stored, would be in Dolby Vision (not Dolby Vision-only files). */
+    fun originalHasDolbyVision(file: FilePicture, screen: Screen): Boolean =
+        file.dolbyVision && screen.dolbyVision && !file.dolbyVisionOnly && (file.dvProfile != 7 || screen.p7ToDolbyVision)
 
     /** The default: Dolby Vision where the TV has it, otherwise the best HDR. */
     fun defaultOption(options: List<PictureOption>, screen: Screen): PictureOption? =
@@ -198,7 +221,7 @@ object PictureRules {
                 // Only an HDR file has its picture converted for the screen.
                 if (file.hdr && !screen.hdr) PictureMenu(emptyList(), null, PictureLock("SDR 🔒", SDR_LOCK, offerDownload = false)) else none
             } else {
-                val dv = file.dolbyVision && screen.dolbyVision && !file.dolbyVisionOnly
+                val dv = originalHasDolbyVision(file, screen)
                 PictureMenu(
                     emptyList(), null,
                     PictureLock(
@@ -212,7 +235,7 @@ object PictureRules {
             Delivery.COMPRESSED_DOWNLOAD -> if (transcodeLook == Look.SDR) {
                 if (file.hdr && !screen.hdr) PictureMenu(emptyList(), null, PictureLock("SDR 🔒", SDR_LOCK, offerDownload = false)) else none
             } else {
-                val dv = file.dolbyVision && screen.dolbyVision && !file.dolbyVisionOnly
+                val dv = originalHasDolbyVision(file, screen)
                 PictureMenu(
                     emptyList(), null,
                     PictureLock(
@@ -267,7 +290,7 @@ object PictureRules {
     /** What happens when Dolby Vision fails to start: the next option, with a notice. */
     fun afterDolbyVisionFailure(file: FilePicture, screen: Screen): Pair<PictureOption, String>? {
         val next = options(file, screen).firstOrNull { it.look != Look.DOLBY_VISION } ?: return null
-        return next to "Dolby Vision didn't start on this TV, so it's playing in ${next.look.label.removePrefix("HDR (").removeSuffix(")")} instead."
+        return next to "Dolby Vision didn't start on this TV, so it's playing in ${next.look.label.removePrefix("HDR (").removeSuffix(")")}."
     }
 
     /** The colour transfers the server may send: HDR10 (PQ) kept only for an HDR target. */
