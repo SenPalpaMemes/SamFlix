@@ -2,6 +2,11 @@ name: Plex transcode probe
 # Run by hand: SamFlix's 4K HEVC requests against a real Plex Media Server.
 on:
   workflow_dispatch:
+  # A new workflow can't be started by hand until it's on main: on this branch it also runs
+  # when the probe itself changes.
+  push:
+    branches: [feature/picture-button]
+    paths: [tools/plex_transcode_probe.sh, .github/workflows/plex-transcode-probe.yml]
 jobs:
   probe:
     runs-on: ubuntu-latest
