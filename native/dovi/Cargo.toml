@@ -1,0 +1,23 @@
+[package]
+name = "samflix_dovi"
+version = "1.0.0"
+edition = "2021"
+publish = false
+description = "SamFlix: Dolby Vision Profile 7 RPU to Profile 8.1, through libdovi's C API, for the Android player (JNI)"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# libdovi, pinned: the dolby_vision crate from quietvoid/dovi_tool (tag libdovi-3.4.0), MIT.
+dolby_vision = { version = "=3.4.0", default-features = false, features = ["capi"] }
+jni-sys = "=0.3.0"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+# Unwind (not abort), so a panic inside libdovi becomes a failed RPU, never a crashed app.
+panic = "unwind"
