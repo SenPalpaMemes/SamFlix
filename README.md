@@ -5,6 +5,11 @@ library on your TV. It works on **Android TV / Google TV** (Chromecast with Goog
 Google TV Streamer, Sony, TCL, Hisense, Philips and most other smart TVs and boxes) and
 on **Amazon Fire TV** (Fire TV Stick, Fire TV Cube and Fire TV smart TVs).
 
+<p align="center">
+  <a href="docs/media/samflix-preview.mp4"><img src="docs/media/samflix-preview.gif" width="800" alt="SamFlix on a TV: trailers as you browse, 4K with HDR10 and Dolby Vision, every edition, downloads, skipping intros, the Kids tab and OpenDyslexic subtitles"></a>
+  <br><sub>▶ Click for the full-quality video</sub>
+</p>
+
 ### What SamFlix does
 
 - 🎬 **Trailers as you browse.** Rest on a film or show and its trailer starts playing,
