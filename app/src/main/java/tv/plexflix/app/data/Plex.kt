@@ -826,6 +826,11 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
         return q.entries.joinToString("&") { "${it.key}=${encStrict(it.value)}" }
     }
 
+    /** The server's answer to a conversion request: a line for the log, and the video codec it will send ("" if not said). */
+    data class Decision(val summary: String, val videoCodec: String) {
+        override fun toString() = summary
+    }
+
     /** A 4K HEVC stream: its picture (HDR10 or SDR) and video bitrate. */
     data class UhdStream(val look: Look, val kbps: Int)
 
@@ -844,7 +849,7 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
      */
     suspend fun transcodeDecision(
         metadataKey: String, session: String, quality: Quality, subtitles: String = "burn", playSession: String = session, uhd: UhdStream? = null,
-    ): String = try {
+    ): Decision = try {
         val url = "$baseUrl/video/:/transcode/universal/decision?" + transcodeQuery(metadataKey, session, quality, subtitles, playSession, uhd)
         val mc = JSONObject(fetch(request(url, token).build())).optJSONObject("MediaContainer") ?: JSONObject()
         // The video the server will send (codec, size, bit depth, colour), to check 4K requests.
@@ -852,16 +857,19 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
             ?.optJSONArray("Part")?.optJSONObject(0)?.optJSONArray("Stream")?.let { arr ->
                 (0 until arr.length()).map { arr.getJSONObject(it) }.firstOrNull { it.optInt("streamType") == 1 }
             }
-        "general=${mc.optInt("generalDecisionCode")} ${mc.str("generalDecisionText")}; " +
-            "transcode=${mc.optInt("transcodeDecisionCode")} ${mc.str("transcodeDecisionText")}" +
-            (stream?.let { v ->
-                "; video=${v.str("decision")} ${v.str("codec")} ${v.optInt("width")}x${v.optInt("height")} " +
-                    "bitDepth=${v.optInt("bitDepth")} colorTrc=${v.str("colorTrc")}"
-            } ?: "")
+        Decision(
+            "general=${mc.optInt("generalDecisionCode")} ${mc.str("generalDecisionText")}; " +
+                "transcode=${mc.optInt("transcodeDecisionCode")} ${mc.str("transcodeDecisionText")}" +
+                (stream?.let { v ->
+                    "; video=${v.str("decision")} ${v.str("codec")} ${v.optInt("width")}x${v.optInt("height")} " +
+                        "bitDepth=${v.optInt("bitDepth")} colorTrc=${v.str("colorTrc")}"
+                } ?: ""),
+            stream?.str("codec").orEmpty().lowercase(),
+        )
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        "decision request failed: ${e.message}"
+        Decision("decision request failed: ${e.message}", "")
     }
 
     suspend fun stopTranscode(session: String) {

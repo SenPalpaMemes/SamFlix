@@ -1422,6 +1422,21 @@ class PlayerActivity : ComponentActivity() {
                 })
                 val decision = app.plex.transcodeDecision(key, streamSession, q, mode, viewing, uhd)
                 Log.i("SamFlix", "Server conversion decision: $decision")
+                // 4K is never sent as H.264: a server that can't make HEVC (it needs hardware
+                // encoding, and HEVC turned on in its Transcoder settings) can't play it this way.
+                if (uhd != null && decision.videoCodec.isNotEmpty() && decision.videoCodec != "hevc") {
+                    Log.w("SamFlix", "Server would convert 4K to ${decision.videoCodec}, not HEVC: not playing that")
+                    app.plex.stopTranscode(streamSession)
+                    item?.let { title ->
+                        offerHd(
+                            title, "Can't convert 4K here",
+                            "The Plex server can't make a 4K HEVC version of this film. It needs hardware-accelerated " +
+                                "transcoding with \"Enable HEVC video Encoding\" turned on in its Transcoder settings.",
+                            offerDownload = uhd.look != Look.SDR,
+                        )
+                    }
+                    return@launch
+                }
                 val mediaItem = MediaItem.Builder()
                     .setUri(app.plex.transcodeUrl(key, streamSession, q, mode, viewing, uhd))
                     .setMimeType(MimeTypes.APPLICATION_M3U8)
