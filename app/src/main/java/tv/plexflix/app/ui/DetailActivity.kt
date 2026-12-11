@@ -427,9 +427,11 @@ private fun DetailsScreen(ratingKey: String, initialSeason: String?, initialEpis
                 // highlighted, or the next one up), not the whole show.
                 val watchItem = if (isShow) highlighted ?: target else v
                 if (watchItem != null) {
-                    Pill(if (watchItem.watched) "Mark unwatched" else "Mark watched") {
+                    // Part-way through (even a rewatch) counts as not finished: offer "Mark watched".
+                    val finished = watchItem.watched && watchItem.viewOffset == 0L
+                    Pill(if (finished) "Mark unwatched" else "Mark watched") {
                         scope.launch {
-                            runCatching { app.plex.setWatched(watchItem.ratingKey, !watchItem.watched) }
+                            runCatching { app.plex.setWatched(watchItem.ratingKey, !finished) }
                             editionCache.remove(v.ratingKey)
                             editionView = null
                             reload++
