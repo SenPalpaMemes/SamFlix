@@ -121,10 +121,21 @@ class DoviTrackOutput(private val delegate: TrackOutput, private val session: Do
         }
         out.size = 0
         val t = if (session.logTiming) System.nanoTime() else 0L
-        if (cryptoData != null || (flags and C.BUFFER_FLAG_HAS_SUPPLEMENTAL_DATA) != 0) {
-            out.append(pending.data, start, size) // encrypted, or carrying extra data: untouched
-        } else {
-            rewriter.rewrite(pending.data, start, size, out)
+        val mainSize = if (size >= 4) pending.getInt(start) else -1
+        when {
+            cryptoData != null -> out.append(pending.data, start, size) // encrypted: untouched
+            // Matroska with block additions (as mkvmerge writes Dolby Vision files): the sample
+            // is its size (4 bytes), the video, then any extra data. The video is rewritten.
+            (flags and C.BUFFER_FLAG_HAS_SUPPLEMENTAL_DATA) != 0 ->
+                if (mainSize < 0 || 4 + mainSize > size) {
+                    out.append(pending.data, start, size)
+                } else {
+                    out.appendInt(0)
+                    rewriter.rewrite(pending.data, start + 4, mainSize, out)
+                    out.putInt(0, out.size - 4)
+                    out.append(pending.data, start + 4 + mainSize, size - 4 - mainSize)
+                }
+            else -> rewriter.rewrite(pending.data, start, size, out)
         }
         scratch.reset(out.data, out.size)
         delegate.sampleData(scratch, out.size, TrackOutput.SAMPLE_DATA_PART_MAIN)
@@ -132,7 +143,7 @@ class DoviTrackOutput(private val delegate: TrackOutput, private val session: Do
         pending.dropFirst(start + size)
         if (session.logTiming) {
             nanos += System.nanoTime() - t
-            if (rewriter.samples == 24L || rewriter.samples % 240 == 0L) {
+            if (rewriter.samples > 0 && (rewriter.samples == 24L || rewriter.samples % 240 == 0L)) {
                 Log.i("SamFlix", "Dolby Vision conversion: ${rewriter.samples} frames, ${nanos / 1000 / rewriter.samples} µs a frame on average, " +
                     "${rewriter.rpus} RPUs (${rewriter.failedRpus} failed), ${rewriter.droppedEl} enhancement-layer NAL units dropped")
             }

@@ -212,4 +212,19 @@ class DoviRewriterTest {
         }
         assertEquals(1, failures)
     }
+
+    @Test fun trackOutput_matroskaBlockAdditions_sizeVideoExtra() {
+        val cap = Capture()
+        val t = DoviTrackOutput(cap, DoviSession(wanted = true, newConverter = { FakeConverter() }))
+        t.format(p7Format())
+        val video = sc4 + slice + sc4 + el + sc4 + rpu
+        val extra = byteArrayOf(9, 8, 7)
+        val sample = byteArrayOf(0, 0, 0, video.size.toByte()) + video + extra
+        feedInPieces(t, sample)
+        t.sampleMetadata(0, androidx.media3.common.C.BUFFER_FLAG_HAS_SUPPLEMENTAL_DATA or 1, sample.size, 0, null)
+        val newVideo = sc4 + slice + sc4 + byteArrayOf(0x7C, 0x01, 0xAA.toByte(), rpu.size.toByte())
+        val want = byteArrayOf(0, 0, 0, newVideo.size.toByte()) + newVideo + extra
+        assertArrayEquals(want, cap.bytes.toByteArray())
+        assertEquals(listOf(0L to want.size), cap.samples)
+    }
 }

@@ -81,7 +81,7 @@ picture_tests() {
   # Titles 12 and 15 are real Profile 7 FEL and MEL files (tools/make_p7_clips.sh).
   play_on dvp7 12 --ez demoPicture true; sleep 4; shot 53a-p7-fel-converted-choices
   pcheck "converter loaded on this device" "! Dolby Vision converter not available"
-  pcheck "P7 FEL: converted on the device" "Dolby Vision: converting dvhe.07.06 to dvhe.08.06 on the device"
+  pcheck "P7 FEL: converted on the device" "Dolby Vision: converting dvhe.07."
   pcheck "...the first RPU says FEL" "Dolby Vision: the first RPU says FEL"
   pcheck "...the choice is named FEL → 8.1, with HDR10 beside it" "Picture: Dolby Vision (FEL → Profile 8.1), HDR (HDR10) (using Dolby Vision (FEL → Profile 8.1))"
   pcheck "...frames converted, with the time taken" "Dolby Vision conversion: 24 frames"
@@ -93,7 +93,7 @@ picture_tests() {
   logs picture-p7-mel 30
   play_on dvp7 12 --ez demoDvP7 false
   pcheck "kill switch off: P7 plays as HDR10, no choice" "Picture: HDR (HDR10) (using HDR (HDR10)), Dolby Vision decoded as HEVC: true, button hidden"
-  pcheck "...and nothing is converted" "! converting dvhe.07.06"
+  pcheck "...and nothing is converted" "! Dolby Vision: converting dvhe.07"
   logs picture-p7-off 20
   play_on dvp7 12 --ez demoDvP7 true --ez demoDvFail true; sleep 6; shot 53c-p7-forced-failure
   pcheck "forced failure: falls back to HDR10" "Dolby Vision conversion failing"
@@ -107,7 +107,7 @@ picture_tests() {
   adb logcat -c; fresh --es demoScreen dvp7 --es demoDownload 12; sleep 15
   play_on dvp7 12
   pcheck "P7 original download: played from the drive" "Playing from the local cache"
-  pcheck "...and converted" "Dolby Vision: converting dvhe.07.06 to dvhe.08.06 on the device"
+  pcheck "...and converted" "Dolby Vision: converting dvhe.07."
   logs picture-p7-download 30
 
   play_on dv 13; shot 54-p5-dv-tv

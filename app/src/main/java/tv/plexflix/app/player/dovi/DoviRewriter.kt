@@ -35,10 +35,18 @@ class ByteBuf(initial: Int = 1 shl 16) {
 
     fun appendInt(v: Int) {
         ensure(4)
-        data[size] = (v ushr 24).toByte(); data[size + 1] = (v ushr 16).toByte()
-        data[size + 2] = (v ushr 8).toByte(); data[size + 3] = v.toByte()
         size += 4
+        putInt(size - 4, v)
     }
+
+    fun putInt(at: Int, v: Int) {
+        data[at] = (v ushr 24).toByte(); data[at + 1] = (v ushr 16).toByte()
+        data[at + 2] = (v ushr 8).toByte(); data[at + 3] = v.toByte()
+    }
+
+    fun getInt(at: Int): Int =
+        ((data[at].toInt() and 0xFF) shl 24) or ((data[at + 1].toInt() and 0xFF) shl 16) or
+            ((data[at + 2].toInt() and 0xFF) shl 8) or (data[at + 3].toInt() and 0xFF)
 
     /** Drops the first [n] bytes, keeping the rest at the start. */
     fun dropFirst(n: Int) {

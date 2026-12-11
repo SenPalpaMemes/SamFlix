@@ -27,9 +27,10 @@ class DoviNativeTest {
     private val clips = System.getenv("SAMFLIX_P7_CLIPS")
     private val doviTool = System.getenv("DOVI_TOOL")
 
-    @Test fun fel() = check("fel", "FEL")
+    /** FEL in the layout Matroska gives files with block additions (as mkvmerge writes Dolby Vision): size, video, extra. */
+    @Test fun fel() = check("fel", "FEL", blockAdditions = true)
 
-    @Test fun mel() = check("mel", "MEL")
+    @Test fun mel() = check("mel", "MEL", blockAdditions = false)
 
     /** Access units: each starts at an access unit delimiter (NAL type 35). */
     private fun accessUnits(b: ByteArray): List<ByteArray> {
@@ -54,7 +55,7 @@ class DoviNativeTest {
         return out
     }
 
-    private fun check(kind: String, elType: String) {
+    private fun check(kind: String, elType: String, blockAdditions: Boolean) {
         assumeTrue("native library and clips not provided", lib != null && clips != null)
         System.load(File(lib!!).absolutePath)
         val src = File(clips, "p7_$kind.hevc")
@@ -69,7 +70,13 @@ class DoviNativeTest {
             override fun format(format: Format) { this.format = format }
             override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean, sampleDataPart: Int): Int = error("unused")
             override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) {
-                val b = ByteArray(length); data.readBytes(b, 0, length); out.write(b)
+                val b = ByteArray(length); data.readBytes(b, 0, length)
+                if (!blockAdditions) out.write(b) else {
+                    // Size (4 bytes) + video + extra: keep the video, check the size.
+                    val n = ((b[0].toInt() and 0xFF) shl 24) or ((b[1].toInt() and 0xFF) shl 16) or ((b[2].toInt() and 0xFF) shl 8) or (b[3].toInt() and 0xFF)
+                    assertEquals("size field matches the rewritten video", length - 4, n)
+                    out.write(b, 4, n)
+                }
             }
             override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) { samples++ }
         }
@@ -79,7 +86,10 @@ class DoviNativeTest {
         assertEquals("dvhe.08.06", capture.format?.codecs)
 
         val started = System.nanoTime()
-        units.forEachIndexed { n, au ->
+        units.forEachIndexed { n, frame ->
+            val au = if (!blockAdditions) frame else byteArrayOf(
+                (frame.size ushr 24).toByte(), (frame.size ushr 16).toByte(), (frame.size ushr 8).toByte(), frame.size.toByte(),
+            ) + frame
             // In pieces, as the Matroska extractor hands them over.
             var i = 0
             while (i < au.size) {
@@ -87,7 +97,7 @@ class DoviNativeTest {
                 t.sampleData(ParsableByteArray(au.copyOfRange(i, i + len)), len)
                 i += len
             }
-            t.sampleMetadata(n * 41_666L, 0, au.size, 0, null)
+            t.sampleMetadata(n * 41_666L, if (blockAdditions) androidx.media3.common.C.BUFFER_FLAG_HAS_SUPPLEMENTAL_DATA else 0, au.size, 0, null)
         }
         val micros = (System.nanoTime() - started) / 1000 / units.size
         println("DOVI $kind: ${units.size} frames, $micros µs a frame (host)")
