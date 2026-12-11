@@ -364,7 +364,8 @@ private fun DetailsScreen(ratingKey: String, initialSeason: String?, initialEpis
                 T(ratingLine, size = 13.sp, color = Palette.Dim, maxLines = 2, lineHeight = 18.sp)
 
                 // Format badges, as in the Plex app: resolution, HDR, codecs, channels.
-                val badges = (if (isShow) ep?.takeIf { it.media.isNotEmpty() } ?: target else v)?.badges().orEmpty()
+                val screen = remember { tv.plexflix.app.player.DeviceVideo(ctx).screen }
+                val badges = (if (isShow) ep?.takeIf { it.media.isNotEmpty() } ?: target else v)?.badges(screen).orEmpty()
                 if (badges.isNotEmpty()) {
                     Row(Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         badges.take(7).forEach { Badge(it) }

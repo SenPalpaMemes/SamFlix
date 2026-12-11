@@ -78,6 +78,14 @@ class MainActivity : ComponentActivity() {
             // Automated tests only: updater paths a test device can't otherwise show.
             UpdateFlow.demoNoSettings = intent.getIntExtra("demoNoSettings", 0)
             UpdateFlow.demoFireTv = intent.getBooleanExtra("demoFireTv", false)
+            // Pretend to be a kind of TV (the emulator can't show HDR or Dolby Vision).
+            tv.plexflix.app.player.DeviceVideo.simulated = when (intent.getStringExtra("demoScreen")) {
+                "dv" -> tv.plexflix.app.data.Screen(dolbyVision = true, hdr10 = true, uhd = true)
+                "hdr" -> tv.plexflix.app.data.Screen(dolbyVision = false, hdr10 = true, uhd = true)
+                "sdr4k" -> tv.plexflix.app.data.Screen(dolbyVision = false, hdr10 = false, uhd = true)
+                "hd" -> tv.plexflix.app.data.Screen(dolbyVision = false, hdr10 = false, uhd = false)
+                else -> tv.plexflix.app.player.DeviceVideo.simulated
+            }
             // Automated tests only: connect straight to a fake server.
             intent.getStringExtra("demoServer")?.let { server ->
                 val prefs = (application as App).prefs
@@ -123,6 +131,7 @@ class MainActivity : ComponentActivity() {
                 intent.getStringExtra("demoPlay")?.let { rk ->
                     tv.plexflix.app.player.PlayerActivity.playForTest(
                         this, rk, intent.getLongExtra("demoStillWatchingMs", 0), intent.getLongExtra("demoStillWatchingAnswerMs", 0),
+                        openPicture = intent.getBooleanExtra("demoPicture", false),
                     )
                 }
             }
