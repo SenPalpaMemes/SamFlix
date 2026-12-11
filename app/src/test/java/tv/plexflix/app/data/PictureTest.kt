@@ -254,4 +254,17 @@ class PictureTest {
         assertEquals(15_000, PictureRules.lower4kKbps(20_000))
         assertEquals(10_000, PictureRules.lower4kKbps(10_000))
     }
+
+    /** Writes the exact requests for the real-server probe (tools/plex_transcode_probe.sh). */
+    @Test fun writeProfilesForProbe() {
+        val out = java.io.File("build/picture-profiles.txt")
+        out.parentFile?.mkdirs()
+        out.writeText(
+            "HDR10=" + PictureRules.hevc4kProfile(Look.HDR10, 20_000).joinToString("+") + "\n" +
+                "SDR=" + PictureRules.hevc4kProfile(Look.SDR, 20_000).joinToString("+") + "\n" +
+                "DL_HDR10=" + PictureRules.hevc4kProfile(Look.HDR10, 20_000, "static", "http", "mkv").joinToString("+") + "\n" +
+                "DL_SDR=" + PictureRules.hevc4kProfile(Look.SDR, 20_000, "static", "http", "mkv").joinToString("+") + "\n",
+        )
+        assertTrue(out.length() > 0)
+    }
 }
