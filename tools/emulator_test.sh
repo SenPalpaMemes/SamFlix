@@ -44,7 +44,7 @@ fresh() {
 pcheck() {  # name, then the text the app's log must (or with !, must not) contain
   local want="$2" neg=""; [ "${want:0:2}" = "! " ] && { neg=1; want="${want:2}"; }
   if adb logcat -d | grep -F -q -- "$want"; then found=1; else found=""; fi
-  if [ -n "$found" ] && [ -z "$neg" ] || [ -z "$found" ] && [ -n "$neg" ]; then echo "PICTURE OK: $1"
+  if [ "$found" != "$neg" ]; then echo "PICTURE OK: $1"
   else echo "PICTURE FAIL: $1 (looked for: $2)"; echo "PICTURE FAIL: $1" >> /tmp/crashes.log; fi
 }
 play_on() {  # TV kind, title, any extra arguments

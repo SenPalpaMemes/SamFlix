@@ -1162,7 +1162,7 @@ class PlayerActivity : ComponentActivity() {
                     return load(other.ratingKey, resume = resumeWanted, startAtMs = if (startAtMs >= 0) startAtMs else from)
                 }
                 is Plan4k.OfferHd -> return offerHd(loaded, "Can't play 4K here", pl.reason)
-                is Plan4k.Refuse -> return fail(pl.message)
+                is Plan4k.Refuse -> return refuse(pl.message)
             }
         }
 
@@ -2441,6 +2441,15 @@ class PlayerActivity : ComponentActivity() {
         voiceControls?.player = null
         if (::subtitles.isInitialized) subtitles.setCues(emptyList())
         overlay.invalidate()
+    }
+
+    /** Can't be played on this TV at all: says why, and closes when it's read. */
+    private fun refuse(message: String) {
+        Log.w("SamFlix", "Not playable here: $message")
+        AlertDialog.Builder(this).setTitle("Can't play this here").setMessage(message)
+            .setPositiveButton("OK") { _, _ -> finish() }
+            .setOnCancelListener { finish() }
+            .showTv()
     }
 
     private fun fail(message: String) {
