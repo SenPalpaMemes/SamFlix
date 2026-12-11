@@ -95,15 +95,21 @@ object DownloadChoices {
             val hdSource = out.filter { !it.plan.fourK }.minByOrNull { it.plan.bytes } ?: sources.firstOrNull()
             val sourceKbps = item.media.maxOfOrNull { it.bitrateKbps } ?: 0
             if (fourKSource != null && sourceKbps > UHD_KBPS * 1.3) {
-                val video = fourKSource.video
-                // Converted 4K keeps the 4K rules: the device must handle 4K and the
-                // picture's HDR, as with the original.
-                val blocked = fourKProblem(video, device, converted = true)
-                out += converted(item, fourKSource.plan, "4K compressed", "3840x2160", UHD_KBPS, seconds, blocked, fourK = false)
+                // HEVC at 4K: HDR10 kept for an HDR TV, made SDR by the server for one
+                // without. Dolby Vision only (Profile 5) can't be compressed correctly: the HD
+                // version is the smaller choice for it.
+                val picture = FilePicture.of(fourKSource.video, "4k")
+                val look = PictureRules.compressedLook(picture, device.screen)
+                if (look != null) {
+                    val blocked = if (!device.uhd) "This device can't play 4K video." else null
+                    out += converted(item, fourKSource.plan, "4K compressed", "3840x2160", UHD_KBPS, seconds, blocked, look)
+                }
             }
             // Offered for 4K, or when it would at least halve the size of the smallest copy.
-            if (hdSource != null && (hdSource.plan.fourK || (hdSource.plan.bytes > estimate(HD_KBPS, seconds) * 2))) {
-                out += converted(item, hdSource.plan, "HD compressed", "1920x1080", HD_KBPS, seconds, null, fourK = false)
+            // Never made from Dolby Vision-only 4K: the server can't convert its picture correctly.
+            val dvOnlySource = hdSource?.plan?.fourK == true && FilePicture.of(hdSource?.video, "4k").dolbyVisionOnly
+            if (hdSource != null && !dvOnlySource && (hdSource.plan.fourK || (hdSource.plan.bytes > estimate(HD_KBPS, seconds) * 2))) {
+                out += converted(item, hdSource.plan, "HD compressed", "1920x1080", HD_KBPS, seconds, null, look = null)
             }
         }
         return out
@@ -117,13 +123,13 @@ object DownloadChoices {
         val bytes = m.parts.sumOf { it.size }
         val blocked = when {
             m.parts.size > 1 -> "This version is split over ${m.parts.size} files, which can't be downloaded yet."
-            is4k -> fourKProblem(video, device, converted = false)
+            is4k -> fourKProblem(video, device)
             video != null && !device.canDecode(video, 1080) -> "This device can't play this file's ${video.codec.uppercase()} video."
             else -> null
         }
         val detail = listOfNotNull(
             video?.codec?.uppercase()?.replace("HEVC", "HEVC (H.265)")?.takeIf { it.isNotEmpty() },
-            hdrBadges(video).joinToString(" / ").ifEmpty { null },
+            PictureRules.originalPicture(FilePicture.of(video, m.videoResolution)).ifEmpty { null },
             m.bitrateKbps.takeIf { it > 0 }?.let { "%.0f Mbps".format(it / 1000f) },
         ).joinToString(" · ")
         val plan = DownloadPlan(
@@ -133,14 +139,15 @@ object DownloadChoices {
     }
 
     private fun converted(
-        item: PlexItem, from: DownloadPlan, title: String, resolution: String, kbps: Int, seconds: Long, blocked: String?, fourK: Boolean,
+        item: PlexItem, from: DownloadPlan, title: String, resolution: String, kbps: Int, seconds: Long, blocked: String?, look: Look?,
     ): Variant {
         val plan = DownloadPlan(
             item, title, "", estimate(kbps, seconds), sourceKey = from.sourceKey, mediaIndex = from.mediaIndex,
-            convertResolution = resolution, convertKbps = kbps, fourK = fourK,
+            convertResolution = resolution, convertKbps = kbps,
+            convertLook = when (look) { null -> ""; Look.SDR -> "SDR"; else -> "HDR10" },
         )
-        val res = if (resolution.startsWith("3840")) "4K" else "1080p"
-        return Variant(title, "H.264 · $res · ${kbps / 1000} Mbps · made by the server first", plan, estimated = true, blocked = blocked)
+        val what = if (look != null) PictureRules.compressedLabel(look, kbps) else "H.264 · 1080p · ${kbps / 1000} Mbps"
+        return Variant(title, "$what · made by the server first", plan, estimated = true, blocked = blocked)
     }
 
     private fun estimate(kbps: Int, seconds: Long): Long = (kbps + AUDIO_KBPS).toLong() * 125L * seconds * 103 / 100
@@ -158,16 +165,15 @@ object DownloadChoices {
      * Why a 4K picture can't be shown here (null if it can): Dolby Vision or HDR the TV
      * doesn't support, or a device that can't decode 4K at all.
      */
-    private fun fourKProblem(video: PlexStream?, device: DeviceVideo, converted: Boolean): String? {
+    private fun fourKProblem(video: PlexStream?, device: DeviceVideo): String? {
         video ?: return null
-        val hdr = hdrBadges(video)
+        val picture = FilePicture.of(video, "4k")
         return when {
-            device.needsDolbyVision(video) -> "4K here is Dolby Vision only, which this TV doesn't support."
-            hdr.isNotEmpty() && !device.hdr10 && !device.dolbyVision ->
-                "4K here is ${hdr.joinToString(" / ")}, which this TV doesn't support."
-            !converted && !device.canDecode(video, 2160) -> "This device can't play 4K video."
-            converted && !device.canDecode(video.copy(codec = "h264", bitDepth = 8, width = 3840, height = 2160), 2160) ->
-                "This device can't play 4K video."
+            picture.dolbyVisionOnly && !device.dolbyVision -> "4K here is Dolby Vision only, which this TV doesn't support."
+            // HDR on a TV without it: the original would look washed out. "4K compressed" is
+            // made in SDR by the server for this TV instead.
+            picture.hdr && !device.screen.hdr -> "This 4K file is HDR, which this TV doesn't support. Choose 4K compressed for a version made for this TV."
+            !device.canDecode(video, 2160) -> "This device can't play 4K video."
             else -> null
         }
     }

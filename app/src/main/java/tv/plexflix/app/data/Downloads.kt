@@ -70,6 +70,8 @@ data class Download(
     val preparePercent: Int = 0,
     /** True when the file is a full 4K original (needs the 4K checks to play). */
     val fourK: Boolean = false,
+    /** A 4K version the server compresses as HEVC: "HDR10" or "SDR" ("" for H.264 / HD). */
+    val convertLook: String = "",
 ) {
     val percent: Int get() = if (totalBytes > 0) (doneBytes * 100 / totalBytes).toInt().coerceIn(0, 100) else 0
     val converted: Boolean get() = convertResolution.isNotEmpty()
@@ -98,6 +100,8 @@ data class DownloadPlan(
     val convertResolution: String = "",
     val convertKbps: Int = 0,
     val fourK: Boolean = false,
+    /** For a 4K version compressed as HEVC: "HDR10" or "SDR". */
+    val convertLook: String = "",
 )
 
 /** A place downloads can be stored: internal storage or a plugged-in USB drive. */
@@ -147,6 +151,7 @@ class DownloadStore(private val ctx: Context, private val prefs: Prefs) {
                     convertResolution = o.str("convertResolution"), convertKbps = o.optInt("convertKbps"),
                     queueId = o.optInt("queueId"), queueItemId = o.optInt("queueItemId"),
                     preparePercent = o.optInt("preparePercent"), fourK = o.optBoolean("fourK"),
+                    convertLook = o.str("convertLook"),
                 )
             }.toMutableList()
         } catch (e: Exception) {
@@ -166,6 +171,7 @@ class DownloadStore(private val ctx: Context, private val prefs: Prefs) {
                     .put("convertResolution", d.convertResolution).put("convertKbps", d.convertKbps)
                     .put("queueId", d.queueId).put("queueItemId", d.queueItemId)
                     .put("preparePercent", d.preparePercent).put("fourK", d.fourK)
+                    .put("convertLook", d.convertLook)
             )
         }
         val tmp = File(index.parentFile, "downloads.json.tmp")
@@ -372,6 +378,7 @@ class DownloadStore(private val ctx: Context, private val prefs: Prefs) {
             File(dir, "${item.ratingKey}.$ext").absolutePath, plan.bytes, 0, Download.QUEUED,
             label = plan.label, sourceKey = plan.sourceKey, mediaIndex = plan.mediaIndex,
             convertResolution = plan.convertResolution, convertKbps = plan.convertKbps, fourK = plan.fourK,
+            convertLook = plan.convertLook,
         )
         edit { list -> if (list.none { it.ratingKey == entry.ratingKey }) list.add(entry) }
         startService()
@@ -560,7 +567,7 @@ class DownloadService : Service() {
             if (d.queueId == 0 || d.queueItemId == 0) {
                 if (++adds > 2) throw ConversionFailed("The server keeps dropping the conversion.")
                 val queue = app.plex.downloadQueueId()
-                val id = app.plex.addToDownloadQueue(queue, d.sourceKey, d.mediaIndex, d.convertResolution, d.convertKbps)
+                val id = app.plex.addToDownloadQueue(queue, d.sourceKey, d.mediaIndex, d.convertResolution, d.convertKbps, d.convertLook)
                 Log.i("SamFlix", "Download: server converting ${d.title} (${d.label}) as queue item $id")
                 d = d.copy(queueId = queue, queueItemId = id, state = Download.PREPARING, preparePercent = 0)
                 post(d)

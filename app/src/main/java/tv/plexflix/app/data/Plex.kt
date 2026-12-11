@@ -458,7 +458,7 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
      * Adds [metadataKey] (version [mediaIndex]) to the queue, converted to [resolution]
      * at [kbps]. Returns the queue item's id.
      */
-    suspend fun addToDownloadQueue(queueId: Int, metadataKey: String, mediaIndex: Int, resolution: String, kbps: Int): Int {
+    suspend fun addToDownloadQueue(queueId: Int, metadataKey: String, mediaIndex: Int, resolution: String, kbps: Int, look: String = ""): Int {
         val q = LinkedHashMap<String, String>()
         q["keys"] = metadataKey
         q["path"] = metadataKey
@@ -477,6 +477,16 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
         q["subtitleSize"] = "100"
         q["location"] = if (prefs.serverLocal) "lan" else "wan"
         q["hasMDE"] = "1"
+        // 4K compressed: HEVC only (10-bit HDR10 kept, or SDR made by the server), never H.264.
+        val hevc = when (look) {
+            "HDR10" -> Look.HDR10
+            "SDR" -> Look.SDR
+            else -> null
+        }
+        if (hevc != null) {
+            q["X-Plex-Client-Profile-Extra"] = PictureRules.hevc4kProfile(hevc, kbps, context = "static", protocol = "http", container = "mkv").joinToString("+")
+            Log.i("SamFlix", "Download: asking for 4K HEVC ${hevc.badge.ifEmpty { "SDR" }} at $kbps kbps")
+        }
         val url = "$baseUrl/downloadQueue/$queueId/add?" + q.entries.joinToString("&") { "${it.key}=${encStrict(it.value)}" }
         val req = request(url, token)
             .header("X-Plex-Pms-Api-Version", "1.0.0")
@@ -751,17 +761,22 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
      * send: without the "add-transcode-target" clause the server has no format it is
      * allowed to convert to for a generic client, and refuses the request.
      */
-    private fun transcodeQuery(metadataKey: String, session: String, quality: Quality, subtitles: String, playSession: String): String {
-        val original = quality.kbps == 0
+    private fun transcodeQuery(
+        metadataKey: String, session: String, quality: Quality, subtitles: String, playSession: String, uhd: UhdStream? = null,
+    ): String {
+        val original = quality.kbps == 0 && uhd == null
         val clauses = ArrayList<String>()
         clauses.add("add-settings(DirectPlayStreamSelection=true)")
-        if (!original) {
+        if (uhd != null) {
+            // 4K HEVC only: HDR10 kept, or made SDR by the server (see PictureRules).
+            clauses.addAll(PictureRules.hevc4kProfile(uhd.look, uhd.kbps))
+        } else if (!original) {
             clauses.add(
                 "add-limitation(scope=videoCodec&scopeName=*&type=upperBound" +
                     "&name=video.bitrate&value=${quality.kbps}&replace=true)"
             )
         }
-        clauses.add(
+        if (uhd == null) clauses.add(
             "add-transcode-target(type=videoProfile&context=streaming&protocol=hls" +
                 "&container=mpegts&videoCodec=h264&audioCodec=aac%2Cac3%2Ceac3%2Cmp3)"
         )
@@ -781,7 +796,11 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
         q["location"] = if (prefs.serverLocal) "lan" else "wan"
         q["addDebugOverlay"] = "0"
         q["autoAdjustQuality"] = "0"
-        if (!original) {
+        if (uhd != null) {
+            q["videoResolution"] = "3840x2160"
+            q["maxVideoBitrate"] = uhd.kbps.toString()
+            q["videoQuality"] = "100"
+        } else if (!original) {
             q["videoResolution"] = quality.resolution
             q["videoQuality"] = quality.videoQuality.toString()
         }
@@ -807,23 +826,38 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
         return q.entries.joinToString("&") { "${it.key}=${encStrict(it.value)}" }
     }
 
+    /** A 4K HEVC stream: its picture (HDR10 or SDR) and video bitrate. */
+    data class UhdStream(val look: Look, val kbps: Int)
+
     /** Percent-encoding the way Plex expects it (no "+" for spaces, "*" escaped). */
     internal fun encStrict(s: String): String = enc(s).replace("+", "%20").replace("*", "%2A")
 
     /** URL of a server-converted stream. Call [transcodeDecision] with the same arguments first. */
-    fun transcodeUrl(metadataKey: String, session: String, quality: Quality, subtitles: String = "burn", playSession: String = session): String =
-        "$baseUrl/video/:/transcode/universal/start.m3u8?" + transcodeQuery(metadataKey, session, quality, subtitles, playSession)
+    fun transcodeUrl(
+        metadataKey: String, session: String, quality: Quality, subtitles: String = "burn", playSession: String = session, uhd: UhdStream? = null,
+    ): String = "$baseUrl/video/:/transcode/universal/start.m3u8?" + transcodeQuery(metadataKey, session, quality, subtitles, playSession, uhd)
 
     /**
      * Asks the server whether and how it will convert the title. Plex clients make
      * this call before starting the stream. Returns a one-line description of the
      * server's answer for the log; it never throws.
      */
-    suspend fun transcodeDecision(metadataKey: String, session: String, quality: Quality, subtitles: String = "burn", playSession: String = session): String = try {
-        val url = "$baseUrl/video/:/transcode/universal/decision?" + transcodeQuery(metadataKey, session, quality, subtitles, playSession)
+    suspend fun transcodeDecision(
+        metadataKey: String, session: String, quality: Quality, subtitles: String = "burn", playSession: String = session, uhd: UhdStream? = null,
+    ): String = try {
+        val url = "$baseUrl/video/:/transcode/universal/decision?" + transcodeQuery(metadataKey, session, quality, subtitles, playSession, uhd)
         val mc = JSONObject(fetch(request(url, token).build())).optJSONObject("MediaContainer") ?: JSONObject()
+        // The video the server will send (codec, size, bit depth, colour), to check 4K requests.
+        val stream = mc.optJSONArray("Metadata")?.optJSONObject(0)?.optJSONArray("Media")?.optJSONObject(0)
+            ?.optJSONArray("Part")?.optJSONObject(0)?.optJSONArray("Stream")?.let { arr ->
+                (0 until arr.length()).map { arr.getJSONObject(it) }.firstOrNull { it.optInt("streamType") == 1 }
+            }
         "general=${mc.optInt("generalDecisionCode")} ${mc.str("generalDecisionText")}; " +
-            "transcode=${mc.optInt("transcodeDecisionCode")} ${mc.str("transcodeDecisionText")}"
+            "transcode=${mc.optInt("transcodeDecisionCode")} ${mc.str("transcodeDecisionText")}" +
+            (stream?.let { v ->
+                "; video=${v.str("decision")} ${v.str("codec")} ${v.optInt("width")}x${v.optInt("height")} " +
+                    "bitDepth=${v.optInt("bitDepth")} colorTrc=${v.str("colorTrc")}"
+            } ?: "")
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
