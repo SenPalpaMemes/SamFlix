@@ -65,7 +65,9 @@ BIG = 400 * 1024 * 1024  # title 9's file: large and slow, to test background do
 
 # Picture tests: 4K titles with Dolby Vision. 11 Profile 8.1 (HD copy: title 5), 12 Profile 7
 # (UHD Blu-ray), 13 Profile 5 (HD copy: title 4), 14 Profile 5 with no HD copy.
-DOVI = {11: (8, 1, "smpte2084"), 12: (7, 6, "smpte2084"), 13: (5, 0, ""), 14: (5, 0, "")}
+DOVI = {11: (8, 1, "smpte2084"), 12: (7, 6, "smpte2084"), 13: (5, 0, ""), 14: (5, 0, ""), 15: (7, 6, "smpte2084")}
+# Real Profile 7 files (tools/make_p7_clips.sh) for titles 12 (FEL) and 15 (MEL), when made.
+P7_FILES = {12: os.path.join(ART, "p7_fel.mkv"), 15: os.path.join(ART, "p7_mel.mkv")}
 HD_COPY = {9: 3, 11: 5, 13: 4}
 
 def media(i):
@@ -76,7 +78,8 @@ def media(i):
     dv = DOVI.get(i, (8, 1, "smpte2084") if i == 9 else None)
     size = BIG if i == 9 else 60 * 1024 ** 3 if i == 10 else os.path.getsize(os.path.join(ART, "big.mp4")) if i == 1 else os.path.getsize(VIDEO)
     return {"videoResolution": res, "bitrate": rate, "videoCodec": "h264", "aspectRatio": 1.78,
-            "Part": [{"id": i, "key": f"/library/parts/{i}/1/file.mp4", "size": size, "Stream": [
+            "Part": [{"id": i, "key": f"/library/parts/{i}/1/file.{'mkv' if i in P7_FILES else 'mp4'}",
+                      "size": os.path.getsize(P7_FILES[i]) if i in P7_FILES and os.path.exists(P7_FILES[i]) else size, "Stream": [
         {"id": i * 10 + 1, "streamType": 1, "codec": "hevc" if uhd else "h264", "frameRate": 24.0,
          "height": 2160 if uhd else 720, "width": 3840 if uhd else 1280, "bitDepth": 10 if dv else 8,
          **({"colorTrc": dv[2], "DOVIPresent": True, "DOVIProfile": dv[0], "DOVIBLCompatID": dv[1]} if dv else {})},
@@ -376,6 +379,9 @@ class H(BaseHTTPRequestHandler):
         tok = self.headers.get("X-Plex-Token") or q.get("X-Plex-Token", [""])[0]
         if tok == "plainvideo" and p.startswith("/library/parts/"):
             return self.file(os.path.join(ART, "plain.mp4"), "video/mp4")
+        m = re.match(r"/library/parts/(\d+)/", p)
+        if m and int(m.group(1)) in P7_FILES and os.path.exists(P7_FILES[int(m.group(1))]):
+            return self.file(P7_FILES[int(m.group(1))], "video/x-matroska")
         if p.startswith("/library/parts/1/"):  # a bigger file served slowly, so a download takes a while
             return self.file(os.path.join(ART, "big.mp4"), "video/mp4", rate=2_500_000)
         if p.startswith("/library/parts/"):

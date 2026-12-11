@@ -73,8 +73,42 @@ picture_tests() {
   logs picture-sdr-tv 30
 
   play_on dv 12; shot 53-p7-dv-tv
-  pcheck "P7 on a Dolby Vision TV: HDR10 base layer through HEVC" "Picture: HDR (HDR10) (using HDR (HDR10)), Dolby Vision decoded as HEVC: true, button hidden"
+  pcheck "P7 on a Dolby Vision TV that can't convert it: HDR10 base layer through HEVC" "Picture: HDR (HDR10) (using HDR (HDR10)), Dolby Vision decoded as HEVC: true, button hidden"
   logs picture-p7 20
+
+  # Profile 7 converted to 8.1 on the device (a pretend Dolby Vision TV whose decoder takes
+  # Profile 8; the emulator's HEVC decoder then shows the base layer of the converted stream).
+  # Titles 12 and 15 are real Profile 7 FEL and MEL files (tools/make_p7_clips.sh).
+  play_on dvp7 12 --ez demoPicture true; sleep 4; shot 53a-p7-fel-converted-choices
+  pcheck "converter loaded on this device" "! Dolby Vision converter not available"
+  pcheck "P7 FEL: converted on the device" "Dolby Vision: converting dvhe.07.06 to dvhe.08.06 on the device"
+  pcheck "...the first RPU says FEL" "Dolby Vision: the first RPU says FEL"
+  pcheck "...the choice is named FEL → 8.1, with HDR10 beside it" "Picture: Dolby Vision (FEL → Profile 8.1), HDR (HDR10) (using Dolby Vision (FEL → Profile 8.1))"
+  pcheck "...frames converted, with the time taken" "Dolby Vision conversion: 24 frames"
+  pcheck "...no RPU failed" "! RPUs wouldn't convert"
+  logs picture-p7-fel 40
+  play_on dvp7 15; sleep 4; shot 53b-p7-mel-converted
+  pcheck "P7 MEL: the first RPU says MEL" "Dolby Vision: the first RPU says MEL"
+  pcheck "...named MEL → 8.1" "Dolby Vision (MEL → Profile 8.1)"
+  logs picture-p7-mel 30
+  play_on dvp7 12 --ez demoDvP7 false
+  pcheck "kill switch off: P7 plays as HDR10, no choice" "Picture: HDR (HDR10) (using HDR (HDR10)), Dolby Vision decoded as HEVC: true, button hidden"
+  pcheck "...and nothing is converted" "! converting dvhe.07.06"
+  logs picture-p7-off 20
+  play_on dvp7 12 --ez demoDvP7 true --ez demoDvFail true; sleep 6; shot 53c-p7-forced-failure
+  pcheck "forced failure: falls back to HDR10" "Dolby Vision conversion failing"
+  pcheck "...with the notice" "Dolby Vision failed: Dolby Vision didn't start on this TV, so it's playing in HDR10."
+  pcheck "...and plays on in HDR10" "(using HDR (HDR10)), Dolby Vision decoded as HEVC: true"
+  logs picture-p7-fail 30
+  play_on hdr 12 --ez demoDvFail false
+  pcheck "P7 on an HDR10 TV: HDR10, no converted choice" "Picture: HDR (HDR10) (using HDR (HDR10)), Dolby Vision decoded as HEVC: true, button hidden"
+  logs picture-p7-hdr 20
+  # An original download of the Profile 7 title plays converted too.
+  adb logcat -c; fresh --es demoScreen dvp7 --es demoDownload 12; sleep 15
+  play_on dvp7 12
+  pcheck "P7 original download: played from the drive" "Playing from the local cache"
+  pcheck "...and converted" "Dolby Vision: converting dvhe.07.06 to dvhe.08.06 on the device"
+  logs picture-p7-download 30
 
   play_on dv 13; shot 54-p5-dv-tv
   pcheck "P5 on a Dolby Vision TV: plays as Dolby Vision" "Picture: Dolby Vision (Profile 5) (using Dolby Vision (Profile 5)), Dolby Vision decoded as HEVC: false, button hidden"
