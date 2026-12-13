@@ -2433,7 +2433,8 @@ class PlayerActivity : ComponentActivity() {
 
     private fun stillWatchingMessage(leftMs: Long): String {
         val s = (leftMs + 999) / 1000
-        return "Playback will stop in ${s / 60}:${"%02d".format(s % 60)} unless you say you're still watching."
+        val what = if (app.prefs.tvOffWhenNoAnswer && TvPower.allowed(this)) "The TV will turn off" else "Playback will stop"
+        return "$what in ${s / 60}:${"%02d".format(s % 60)} unless you say you're still watching."
     }
 
     /** Ends the stream and lets the screen turn off; OK picks up again with [next]. */
@@ -2446,6 +2447,12 @@ class PlayerActivity : ComponentActivity() {
         playerView.hideController()
         sleepView.visibility = View.VISIBLE
         asleepResume = next
+        // Then the TV off, where allowed: the box sleeps and the TV follows over HDMI-CEC.
+        // Otherwise the box's own sleep timer turns things off later, as before.
+        if (app.prefs.tvOffWhenNoAnswer) {
+            val off = TvPower.sleepNow(this)
+            Log.i("SamFlix", if (off) "Still watching: turning the TV off" else "Still watching: not allowed to turn the TV off; the screen can sleep")
+        }
     }
 
     /** OK after [sleepUntilPressed]: keep the screen on again and carry on. */
