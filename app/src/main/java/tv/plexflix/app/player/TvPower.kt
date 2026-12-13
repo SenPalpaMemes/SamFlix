@@ -32,6 +32,7 @@ class TvPowerAdmin : DeviceAdminReceiver()
 class TvPowerService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
+        Log.i("SamFlix", "TV power: accessibility service on")
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -63,10 +64,17 @@ object TvPower {
     private fun accessibilityIntent(ctx: Context): Intent? = listOf(
         Intent().setClassName("com.android.settings", "com.android.settings.Settings\$AccessibilitySettingsActivity"),
         Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
-    ).firstOrNull { it.resolveActivity(ctx.packageManager) != null }
+    ).firstOrNull { opens(ctx, it) }
+
+    /** There's really an activity for [intent] (Intent.resolveActivity trusts an explicit component blindly). */
+    private fun opens(ctx: Context, intent: Intent): Boolean = try {
+        ctx.packageManager.queryIntentActivities(intent, 0).any { it.activityInfo?.exported == true || it.activityInfo?.packageName == ctx.packageName }
+    } catch (e: Exception) {
+        false
+    }
 
     private fun adminScreen(ctx: Context): Boolean =
-        ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_DEVICE_ADMIN) && adminIntent(ctx).resolveActivity(ctx.packageManager) != null
+        ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_DEVICE_ADMIN) && opens(ctx, adminIntent(ctx))
 
     private fun accessibilityScreen(ctx: Context): Boolean = Build.VERSION.SDK_INT >= 28 && accessibilityIntent(ctx) != null
 
@@ -140,7 +148,12 @@ object TvPower {
                 return true
             }
             val s = TvPowerService.instance
-            if (Build.VERSION.SDK_INT >= 28 && s != null) return s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+            if (Build.VERSION.SDK_INT >= 28 && s != null) {
+                val done = s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+                Log.i("SamFlix", "TV power: lock screen through the accessibility service: $done")
+                return done
+            }
+            Log.i("SamFlix", "TV power: no permission (device admin ${adminActive(ctx)}, accessibility setting ${serviceOn(ctx)}, service running ${s != null})")
         } catch (e: Exception) {
             Log.w("SamFlix", "Couldn't put the device to sleep: $e")
         }

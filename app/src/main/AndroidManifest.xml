@@ -17,6 +17,17 @@
     <!-- Formatting a USB drive for the cache talks to it directly over USB. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
+    <!-- Android's own screens for allowing "Turn the TV off if no one answers" (TvPower). -->
+    <queries>
+        <package android:name="com.android.settings" />
+        <intent>
+            <action android:name="android.settings.ACCESSIBILITY_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.app.action.ADD_DEVICE_ADMIN" />
+        </intent>
+    </queries>
+
     <application
         android:name=".App"
         android:allowBackup="false"

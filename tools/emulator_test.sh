@@ -333,11 +333,13 @@ if top | grep -qiE "settings"; then echo "SLEEP OK: asking opened Android's sett
 else echo "SLEEP FAIL: asking didn't open Android's settings ($(top))"; echo "SLEEP FAIL: prompt" >> /tmp/crashes.log; fi
 adb logcat -d | grep "TV power: asking" | tail -1
 key BACK; sleep 1; key BACK
-adb shell settings put secure enabled_accessibility_services tv.plexflix.app/tv.plexflix.app.player.TvPowerService
-adb shell settings put secure accessibility_enabled 1
 adb shell am force-stop tv.plexflix.app
 launch --es demoPlay 1011 --el demoStillWatchingMs 10000 --el demoStillWatchingAnswerMs 15000
-sleep 40; shot 29-still-watching
+# (Switched on after the app has started: stopping an app by force switches its service off.)
+sleep 3
+adb shell settings put secure enabled_accessibility_services tv.plexflix.app/tv.plexflix.app.player.TvPowerService
+adb shell settings put secure accessibility_enabled 1
+sleep 37; shot 29-still-watching
 sleep 16
 asleep=$(adb shell dumpsys power | grep -m1 -o "mWakefulness=[A-Za-z]*")
 echo "TV power: after no answer, $asleep"
