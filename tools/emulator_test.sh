@@ -154,7 +154,7 @@ summary() {
   echo "===== CRASHES AND FREEZES"
   if [ -s /tmp/crashes.log ]; then cat /tmp/crashes.log; else echo "none"; fi
   echo "(StrictMode reports are summarised by the workflow, with names restored)"
-  grep -q "FATAL EXCEPTION\|ANR in\|TRAILER FAIL\|UPDATE FAIL\|COLOURBLIND FAIL\|ROWS FAIL\|PICTURE FAIL" /tmp/crashes.log && exit 1
+  grep -q "FATAL EXCEPTION\|ANR in\|TRAILER FAIL\|UPDATE FAIL\|COLOURBLIND FAIL\|ROWS FAIL\|PICTURE FAIL\|SLEEP FAIL" /tmp/crashes.log && exit 1
   exit 0
 }
 
@@ -322,11 +322,19 @@ key DPAD_CENTER; sleep 10; key DPAD_UP; sleep 1; shot 28k-first-episode-no-previ
 logs episode-buttons 30
 # Episodes playing on with no remote press: "Are you still watching?" (limits shortened
 # for the test), then the stream stops so the TV can sleep, and OK carries on.
+# With "Turn the TV off if no one answers" allowed (done here as the viewer would by saying
+# yes on Android's own screen), the box is then put to sleep (the TV follows over HDMI-CEC).
 adb shell am force-stop tv.plexflix.app
+echo "TV power: Android's screen to allow it: $(adb shell pm resolve-activity --brief -a android.app.action.ADD_DEVICE_ADMIN | tail -1)"
+adb shell dpm set-active-admin tv.plexflix.app/.player.TvPowerAdmin
 launch --es demoPlay 1011 --el demoStillWatchingMs 10000 --el demoStillWatchingAnswerMs 15000
 sleep 40; shot 29-still-watching
-sleep 16; shot 29b-stopped-so-tv-can-sleep
-adb shell dumpsys window windows | grep -m3 -iE "KEEP_SCREEN_ON|mCurrentFocus"
+sleep 16
+asleep=$(adb shell dumpsys power | grep -m1 -o "mWakefulness=[A-Za-z]*")
+echo "TV power: after no answer, $asleep"
+if adb logcat -d | grep -q "Still watching: turning the TV off" && [ "$asleep" = "mWakefulness=Asleep" ]; then echo "SLEEP OK: no answer turned the TV off"
+else echo "SLEEP FAIL: no answer didn't turn the TV off ($asleep)"; echo "SLEEP FAIL: TV off" >> /tmp/crashes.log; fi
+adb shell input keyevent KEYCODE_WAKEUP; sleep 3; shot 29b-stopped-woken-up
 key DPAD_CENTER; sleep 8; shot 29c-carried-on-next-episode
 logs still-watching 40
 # The server failing to answer: a plain-words message and Try again, which then works.

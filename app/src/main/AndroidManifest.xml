@@ -58,6 +58,19 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- Only to put the device to sleep when no one answers "Are you still watching?" (see TvPower). -->
+        <receiver
+            android:name=".player.TvPowerAdmin"
+            android:exported="true"
+            android:label="SamFlix: turn the TV off"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/tv_power" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
         <service
             android:name=".data.DownloadService"
             android:exported="false"

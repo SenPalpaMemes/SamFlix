@@ -1,6 +1,7 @@
 package tv.plexflix.app.ui
 
 import tv.plexflix.app.player.SubtitleStyle
+import tv.plexflix.app.player.TvPower
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -50,6 +51,8 @@ fun SettingsScreen(onSignOut: () -> Unit, onSwitchServer: () -> Unit) {
     var version by remember { mutableIntStateOf(0) } // bumped after each change to redraw
     val ctx = androidx.compose.ui.platform.LocalContext.current
     fun change(block: () -> Unit): () -> Unit = { block(); version++ }
+    // Back from Android's own screens (allowing SamFlix to turn the TV off): show what changed.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { version++ }
 
     val skipChoices = listOf("Off", "Show Skip button", "Skip automatically")
     val sizes = listOf("Small", "Normal", "Large", "Extra large")
@@ -134,6 +137,27 @@ fun SettingsScreen(onSignOut: () -> Unit, onSwitchServer: () -> Unit) {
             "Episodes playing one after another with no remote press. With no answer in 5 minutes, playback stops and the TV can sleep.",
             if (prefs.stillWatchingHours == 1) "1 hour" else "${prefs.stillWatchingHours} hours",
             change { prefs.stillWatchingHours = prefs.stillWatchingHours % 4 + 1 }),
+        SettingLine("Turn the TV off if no one answers",
+            when {
+                !prefs.tvOffWhenNoAnswer -> "Off: playback stops and the TV sleeps on its own timer."
+                TvPower.allowed(ctx) -> "Turns the TV off after 5 minutes without an answer. Needs HDMI-CEC on the TV."
+                else -> "Needs your OK first: select this to allow it. Until then playback only stops."
+            },
+            when {
+                !prefs.tvOffWhenNoAnswer -> "Off"
+                TvPower.allowed(ctx) -> "On"
+                else -> "Allow"
+            },
+            change {
+                when {
+                    prefs.tvOffWhenNoAnswer && !TvPower.allowed(ctx) -> (ctx as? android.app.Activity)?.let { TvPower.askToAllow(it) }
+                    prefs.tvOffWhenNoAnswer -> { prefs.tvOffWhenNoAnswer = false; TvPower.giveBack(ctx) }
+                    else -> {
+                        prefs.tvOffWhenNoAnswer = true
+                        if (!TvPower.allowed(ctx)) (ctx as? android.app.Activity)?.let { TvPower.askToAllow(it) }
+                    }
+                }
+            }),
         SettingLine("Intros", "Uses the intro markers detected by the Plex server.",
             skipChoices[prefs.skipIntro.coerceIn(0, 2)], change { prefs.skipIntro = (prefs.skipIntro + 1) % 3 }),
         SettingLine("Credits", "Uses the credits markers detected by the Plex server.",
