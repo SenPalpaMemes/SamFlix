@@ -55,6 +55,12 @@ private const val TRAILER_PREBUFFER_MS = 2400L
 /** If no picture has appeared this long after a trailer was due, try the server's converted stream. */
 private const val FIRST_FRAME_TIMEOUT_MS = 3500L
 
+/** How far past the prebuffer the framing check may run (the trailer starts that much later). */
+private const val FRAMING_EXTRA_MS = 1200L
+
+/** A trailer still unframed then plays hidden and silent this long at most, to be framed. */
+private const val HOLD_FOR_FRAMING_MS = 2000L
+
 /** What the shared trailer player is doing right now; read by its one listener. */
 private class TrailerSession {
     var id = 0
@@ -64,6 +70,8 @@ private class TrailerSession {
     var knownAspect = false
     /** The bar crop was decided before the trailer was shown. */
     var framed = false
+    /** Playing under the artwork while its framing is worked out: not shown yet. */
+    var holding = false
 }
 
 /**
@@ -137,7 +145,7 @@ fun Backdrop(
             created.addListener(object : Player.Listener {
                 override fun onRenderedFirstFrame() {
                     session.firstFrame = true
-                    if (created.playWhenReady) showing = true
+                    if (created.playWhenReady && !session.holding) showing = true
                 }
 
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -170,6 +178,7 @@ fun Backdrop(
         session.firstFrame = false
         session.knownAspect = false
         session.framed = false
+        session.holding = false
         aspect = if (trailer.aspect > 0.5f) trailer.aspect else 16f / 9f
         activeX = 1f
         activeY = 1f
@@ -186,7 +195,7 @@ fun Backdrop(
         val due = System.currentTimeMillis() + TRAILER_PREBUFFER_MS
         fun left() = due - System.currentTimeMillis()
         suspend fun ready(): Boolean {
-            while (p.playbackState != Player.STATE_READY && left() > 150) delay(40)
+            while (p.playbackState != Player.STATE_READY && left() > 150 - FRAMING_EXTRA_MS) delay(40)
             return p.playbackState == Player.STATE_READY
         }
         measuring = true
@@ -194,8 +203,12 @@ fun Backdrop(
             if (ready()) {
                 val samples = ArrayList<Bars>()
                 val length = p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
-                for (at in longArrayOf(0, 1200, 2400, 3800)) {
-                    if (at > length - 500 || left() < 300) break
+                // Near the start first; further in for trailers that open on black or on a
+                // logo (those frames can't be judged). A little past the prebuffer is allowed
+                // for that: the trailer then starts slightly later, but already framed.
+                for (at in longArrayOf(0, 1200, 2400, 3800, 7000, 12000, 20000, 30000)) {
+                    if (samples.size >= 3) break
+                    if (at > length - 500 || left() < 300 - FRAMING_EXTRA_MS) break
                     if (at > 0) p.seekTo(at)
                     delay(60)
                     if (!ready()) break
@@ -211,13 +224,40 @@ fun Backdrop(
                     activeShiftY = (b.top - b.bottom) / 2f
                     session.framed = true
                 }
-                Log.i("SamFlix", "Trailer framing for ${item.title}: ${samples.size} frames measured before it showed${if (session.framed) "" else " (framed once it plays)"}")
+                Log.i("SamFlix", "Trailer framing for ${item.title}: ${samples.size} frames measured before it showed${if (session.framed) "" else " (not yet framed)"}")
                 if (p.currentPosition > 0) p.seekTo(0)
+            }
+            delay(left().coerceAtLeast(0))
+            if (!session.framed && p.playbackState == Player.STATE_READY) {
+                // Still not framed (dark all through): it plays, silent and under the artwork,
+                // until its first frames can be judged. It's shown once framed, and the framing
+                // never changes after that: changing it on screen looked like a zoom.
+                session.holding = true
+                p.volume = 0f
+                p.playWhenReady = true
+                val samples = ArrayList<Bars>()
+                val until = System.currentTimeMillis() + HOLD_FOR_FRAMING_MS
+                while (System.currentTimeMillis() < until && samples.size < 2) {
+                    delay(250)
+                    val frame = textureView?.takeIf { it.isAvailable }?.getBitmap(BAR_SAMPLE_W, BAR_SAMPLE_H) ?: continue
+                    samples += measureBars(frame) ?: continue
+                }
+                if (samples.size >= 2) {
+                    val b = Bars(samples.minOf { it.top }, samples.minOf { it.bottom }, samples.minOf { it.left }, samples.minOf { it.right })
+                    activeX = 1f - b.left - b.right
+                    activeY = 1f - b.top - b.bottom
+                    activeShiftX = (b.left - b.right) / 2f
+                    activeShiftY = (b.top - b.bottom) / 2f
+                    session.framed = true
+                }
+                Log.i("SamFlix", "Trailer framing for ${item.title}: ${if (session.framed) "framed while held back" else "couldn't judge; shown as it is"}")
+                session.holding = false
+                p.volume = if (app.prefs.trailerSound) 1f else 0f
             }
         } finally {
             measuring = false
+            session.holding = false
         }
-        delay(left().coerceAtLeast(0))
         p.playWhenReady = true
         if (session.firstFrame) showing = true
 
@@ -226,28 +266,6 @@ fun Backdrop(
         if (!session.firstFrame) {
             Log.w("SamFlix", "Trailer for ${item.title} showed no picture; trying the converted stream")
             switchToHls(p, session)
-        }
-    }
-
-    // Measure burned-in black bars from the first frames on screen, then fix the framing
-    // once for the whole trailer: following every scene made the picture zoom in and out
-    // as dark scenes came and went. The trailer shows (picture and sound together) at once;
-    // the crop settles within about a second. Each side keeps the smallest bar seen.
-    LaunchedEffect(sessionId, showing) {
-        // Usually decided before it showed; this is for trailers that open on black.
-        if (!showing || session.framed) return@LaunchedEffect
-        val samples = ArrayList<Bars>()
-        for (wait in longArrayOf(250, 300, 350, 1000, 1000, 1500, 2000, 2500, 3000)) {
-            delay(wait)
-            val frame = textureView?.takeIf { it.isAvailable }?.getBitmap(BAR_SAMPLE_W, BAR_SAMPLE_H) ?: continue
-            samples += measureBars(frame) ?: continue
-            if (samples.size < 2) continue
-            val b = Bars(samples.minOf { it.top }, samples.minOf { it.bottom }, samples.minOf { it.left }, samples.minOf { it.right })
-            activeX = 1f - b.left - b.right
-            activeY = 1f - b.top - b.bottom
-            activeShiftX = (b.left - b.right) / 2f
-            activeShiftY = (b.top - b.bottom) / 2f
-            break
         }
     }
 
@@ -262,10 +280,11 @@ fun Backdrop(
 
     val quick = app.lowRam
     val imageAlpha by animateFloatAsState(if (revealed) 0f else 1f, tween(if (quick) 0 else if (revealed) 600 else 250), label = "backdrop")
-    val cropX by animateFloatAsState(activeX, tween(if (quick || !showing) 0 else 400), label = "cropX")
-    val cropY by animateFloatAsState(activeY, tween(if (quick || !showing) 0 else 400), label = "cropY")
-    val shiftX by animateFloatAsState(activeShiftX, tween(if (quick || !showing) 0 else 400), label = "shiftX")
-    val shiftY by animateFloatAsState(activeShiftY, tween(if (quick || !showing) 0 else 400), label = "shiftY")
+    // The framing is settled before the trailer shows and never animates.
+    val cropX = activeX
+    val cropY = activeY
+    val shiftX = activeShiftX
+    val shiftY = activeShiftY
     val url = if (app.lowRam) app.plex.image(item?.backdropPath, 960, 540) else app.plex.image(item?.backdropPath, 1280, 720)
 
     BoxWithConstraints(modifier.clipToBounds().background(if (revealed) Color.Black else Palette.Bg), contentAlignment = Alignment.Center) {

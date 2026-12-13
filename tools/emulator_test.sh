@@ -17,6 +17,7 @@ shot() {
 logs() {
   echo "===== LOG $1"
   adb logcat -d > /tmp/section.log
+  grep "Trailer framing" /tmp/section.log >> /tmp/framing.log || true
   grep -E " SamFlix|AndroidRuntime|FATAL" /tmp/section.log | tail -n ${2:-40}
   # Only this app's crashes (the system TV app on some images crashes on its own).
   grep -E "FATAL EXCEPTION|ANR in tv.plexflix" -A14 /tmp/section.log | grep -B2 -A12 "Process: tv.plexflix\|ANR in tv.plexflix" | sed "s/^/[$1] /" >> /tmp/crashes.log
@@ -585,6 +586,11 @@ check "4K film's own online trailer is not used" "! fetched 9909"
 check "title with only an online trailer plays it" "fetched 9005"
 if adb logcat -d | grep "Rows on Home" | grep -q -i "popular in your library"; then echo "ROWS FAIL: Popular in your library on Home" >> /tmp/crashes.log; echo "ROWS FAIL: popular row shown"; else echo "ROWS OK: no Popular in your library on Home"; fi
 check "local trailer chosen over the title's own online one listed first" "fetched 9002"
+# Trailers are framed before they show, and never reframed on screen (that looked like a zoom).
+# Title 1's trailer opens on 5 s of black, so its framing comes from further in.
+adb logcat -d | grep "Trailer framing" >> /tmp/framing.log || true
+check "trailer opening on black is framed before it shows" "grep -q 'Trailer framing for The Long Quiet: [2-9] frames measured before it showed$\|Trailer framing for The Long Quiet: framed while held back' /tmp/framing.log"
+check "...every trailer framed (none shown unjudged)" "! grep -q \"couldn't judge\" /tmp/framing.log"
 check "...and that online one isn't used" "! fetched 9802"
 
 picture_tests

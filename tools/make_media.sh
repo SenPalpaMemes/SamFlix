@@ -7,9 +7,10 @@ ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=1280x720:rate=24 -f lavfi -i
 ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=1920x1080:rate=24 -f lavfi -i sine=frequency=330 -t 30 \
   -c:v libx264 -preset ultrafast -b:v 12M -maxrate 12M -bufsize 24M -pix_fmt yuv420p -c:a aac -movflags +faststart media/big.mp4
 # A trailer as re-encoded from YouTube: a 2.39:1 picture with uneven, noisy, not quite
-# black bars (thicker on top) and a small logo in the top bar.
+# black bars (thicker on top) and a small logo in the top bar. It opens on 5 s of black,
+# as many trailers do, so its framing has to be found further in before it shows.
 ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=1280x536:rate=24 -f lavfi -i sine=frequency=550 -t 30 \
-  -vf "pad=1280:720:0:118:color=0x0e0e0e,noise=alls=7:allf=t,drawbox=x=1190:y=24:w=44:h=12:color=white@0.6:t=fill" \
+  -vf "pad=1280:720:0:118:color=0x0e0e0e,noise=alls=7:allf=t,drawbox=x=1190:y=24:w=44:h=12:color=white@0.6:t=fill,fade=in:st=5:d=0.5" \
   -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -movflags +faststart media/letterbox.mp4
 mkdir -p media/hls
 # A plain grey picture (for reading subtitle colours off the screen).
