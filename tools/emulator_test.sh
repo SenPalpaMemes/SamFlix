@@ -332,8 +332,16 @@ sleep 40; shot 29-still-watching
 sleep 16
 asleep=$(adb shell dumpsys power | grep -m1 -o "mWakefulness=[A-Za-z]*")
 echo "TV power: after no answer, $asleep"
-if adb logcat -d | grep -q "Still watching: turning the TV off" && [ "$asleep" = "mWakefulness=Asleep" ]; then echo "SLEEP OK: no answer turned the TV off"
-else echo "SLEEP FAIL: no answer didn't turn the TV off ($asleep)"; echo "SLEEP FAIL: TV off" >> /tmp/crashes.log; fi
+# Some TV images don't support device admin at all: then playback only stops, as before.
+feature=$(adb shell pm has-feature android.software.device_admin | tr -d '\r')
+echo "TV power: device admin supported: $feature"
+if [ "$feature" = "true" ]; then
+  if adb logcat -d | grep -q "Still watching: turning the TV off" && [ "$asleep" = "mWakefulness=Asleep" ]; then echo "SLEEP OK: no answer turned the TV off"
+  else echo "SLEEP FAIL: no answer didn't turn the TV off ($asleep)"; echo "SLEEP FAIL: TV off" >> /tmp/crashes.log; fi
+else
+  if adb logcat -d | grep -q "Still watching: not allowed to turn the TV off"; then echo "SLEEP OK: no device admin here; playback stopped instead"
+  else echo "SLEEP FAIL: no fallback"; echo "SLEEP FAIL: fallback" >> /tmp/crashes.log; fi
+fi
 adb shell input keyevent KEYCODE_WAKEUP; sleep 3; shot 29b-stopped-woken-up
 key DPAD_CENTER; sleep 8; shot 29c-carried-on-next-episode
 logs still-watching 40

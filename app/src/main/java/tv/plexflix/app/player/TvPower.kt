@@ -21,6 +21,14 @@ object TvPower {
     private fun admin(ctx: Context) = ComponentName(ctx, TvPowerAdmin::class.java)
     private fun dpm(ctx: Context) = ctx.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
 
+    /** This device lets apps put it to sleep at all (some TV boxes don't). */
+    fun supported(ctx: Context): Boolean =
+        ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_DEVICE_ADMIN)
+
+    /** Android has a screen for allowing it here (some TV boxes need a one-off command from a computer instead). */
+    fun canAsk(ctx: Context): Boolean = supported(ctx) &&
+        Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).resolveActivity(ctx.packageManager) != null
+
     /** SamFlix has been allowed to put the device to sleep. */
     fun allowed(ctx: Context): Boolean = try {
         dpm(ctx)?.isAdminActive(admin(ctx)) == true

@@ -140,13 +140,17 @@ fun SettingsScreen(onSignOut: () -> Unit, onSwitchServer: () -> Unit) {
         SettingLine("Turn the TV off if no one answers",
             when {
                 !prefs.tvOffWhenNoAnswer -> "Off: playback stops and the TV sleeps on its own timer."
-                TvPower.allowed(ctx) -> "Turns the TV off after 5 minutes without an answer. Needs HDMI-CEC on the TV."
-                else -> "Needs your OK first: select this to allow it. Until then playback only stops."
+                TvPower.allowed(ctx) -> "After 5 minutes without an answer this box goes to sleep, and the TV turns off with it if HDMI-CEC is on."
+                !TvPower.supported(ctx) -> "This TV box doesn't let apps turn it off. Playback stops and it sleeps on its own timer."
+                TvPower.canAsk(ctx) -> "Needs your OK first: select this to allow it. Until then playback only stops."
+                else -> "This box needs a one-off setup from a computer first (see the SamFlix guide). Until then playback only stops."
             },
             when {
                 !prefs.tvOffWhenNoAnswer -> "Off"
                 TvPower.allowed(ctx) -> "On"
-                else -> "Allow"
+                !TvPower.supported(ctx) -> "Not available"
+                TvPower.canAsk(ctx) -> "Allow"
+                else -> "Needs setup"
             },
             change {
                 when {

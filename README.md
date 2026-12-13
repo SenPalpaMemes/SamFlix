@@ -319,6 +319,20 @@ From then on, updates install with one click.
 
 To open this page on a phone or computer: **samflixapp.mrfantastic.org**
 
+### Turning the TV off when no one's watching
+
+If nobody answers **"Are you still watching?"** for 5 minutes, SamFlix stops and can put
+the TV box to sleep. The TV then turns off too, if HDMI-CEC is on (Fire TV: **Settings →
+Display & Sounds → HDMI CEC Device Control**; Google TV: **Settings → Display & Sound →
+HDMI-CEC**). Find the switch in SamFlix under **Settings → Turn the TV off if no one answers**:
+
+- **Allow**: select it and say yes on the screen that appears.
+- **Needs setup** (some Fire TV models have no screen for this): it takes one command from a
+  computer with ADB connected to the TV box. Ask Sam, or run:
+  `adb shell dpm set-active-admin tv.plexflix.app/.player.TvPowerAdmin`
+- **Not available**: this TV box doesn't let apps turn it off. SamFlix still stops playing,
+  and the box sleeps on its own timer.
+
 ---
 
 ## For developers
