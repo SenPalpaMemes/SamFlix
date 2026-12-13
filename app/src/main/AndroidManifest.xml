@@ -71,6 +71,19 @@
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
             </intent-filter>
         </receiver>
+        <!-- The other way to put the box to sleep, on boxes without the device admin screen. -->
+        <service
+            android:name=".player.TvPowerService"
+            android:exported="false"
+            android:label="SamFlix: turn the TV off"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/tv_power_service" />
+        </service>
         <service
             android:name=".data.DownloadService"
             android:exported="false"
