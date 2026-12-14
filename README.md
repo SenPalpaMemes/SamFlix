@@ -326,10 +326,10 @@ the TV box to sleep. The TV then turns off too, if HDMI-CEC is on (Fire TV: **Se
 Display & Sounds → HDMI CEC Device Control**; Google TV: **Settings → Display & Sound →
 HDMI-CEC**). Find the switch in SamFlix under **Settings → Turn the TV off if no one answers**:
 
-- **Allow**: select it and say yes on the screen that appears.
-- **Needs setup** (some Fire TV models have no screen for this): it takes one command from a
-  computer with ADB connected to the TV box. Ask Sam, or run:
-  `adb shell dpm set-active-admin tv.plexflix.app/.player.TvPowerAdmin`
+- **Allow**: select it. SamFlix opens Android's screen for allowing it: either say yes, or
+  (on most TV boxes) choose **SamFlix** in the Accessibility list, turn it on and say OK.
+  Android warns that this gives SamFlix control of the device; SamFlix only uses it to put
+  the box to sleep.
 - **Not available**: this TV box doesn't let apps turn it off. SamFlix still stops playing,
   and the box sleeps on its own timer.
 

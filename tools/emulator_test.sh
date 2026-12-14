@@ -322,28 +322,33 @@ key DPAD_CENTER; sleep 10; key DPAD_UP; sleep 1; shot 28k-first-episode-no-previ
 logs episode-buttons 30
 # Episodes playing on with no remote press: "Are you still watching?" (limits shortened
 # for the test), then the stream stops so the TV can sleep, and OK carries on.
-# With "Turn the TV off if no one answers" allowed (done here as the viewer would by saying
-# yes on Android's own screen), the box is then put to sleep (the TV follows over HDMI-CEC).
+# "Turn the TV off if no one answers": SamFlix asks for permission on Android's own screen
+# (here the Accessibility list, as on most TV boxes). The test then switches SamFlix on in
+# that list the way the viewer would, and checks that no answer puts the box to sleep.
 adb shell am force-stop tv.plexflix.app
-echo "TV power: Android's screen to allow it: $(adb shell pm resolve-activity --brief -a android.app.action.ADD_DEVICE_ADMIN | tail -1)"
-adb shell dpm set-active-admin tv.plexflix.app/.player.TvPowerAdmin
+adb logcat -c
+launch --ez demoAskTvPower true; sleep 7; shot 28x-tv-off-explained
+key DPAD_CENTER; sleep 4; shot 28y-tv-off-accessibility-list
+if top | grep -qiE "settings"; then echo "SLEEP OK: asking opened Android's settings ($(top))"
+else echo "SLEEP FAIL: asking didn't open Android's settings ($(top))"; echo "SLEEP FAIL: prompt" >> /tmp/crashes.log; fi
+adb logcat -d | grep "TV power:" | tail -4
+echo "TV power: screens for accessibility here: $(adb shell pm query-activities --brief -a android.settings.ACCESSIBILITY_SETTINGS | tr '\n' ' ')"
+key BACK; sleep 1; key BACK
+adb shell am force-stop tv.plexflix.app
 launch --es demoPlay 1011 --el demoStillWatchingMs 10000 --el demoStillWatchingAnswerMs 15000
-sleep 40; shot 29-still-watching
+# (Switched on after the app has started: stopping an app by force switches its service off.)
+sleep 3
+adb shell settings put secure enabled_accessibility_services tv.plexflix.app/tv.plexflix.app.player.TvPowerService
+adb shell settings put secure accessibility_enabled 1
+sleep 37; shot 29-still-watching
 sleep 16
 asleep=$(adb shell dumpsys power | grep -m1 -o "mWakefulness=[A-Za-z]*")
 echo "TV power: after no answer, $asleep"
-# Some TV images don't support device admin at all: then playback only stops, as before.
-feature=$(adb shell pm has-feature android.software.device_admin | tr -d '\r')
-echo "TV power: device admin supported: $feature"
-if [ "$feature" = "true" ]; then
-  if adb logcat -d | grep -q "Still watching: turning the TV off" && [ "$asleep" = "mWakefulness=Asleep" ]; then echo "SLEEP OK: no answer turned the TV off"
-  else echo "SLEEP FAIL: no answer didn't turn the TV off ($asleep)"; echo "SLEEP FAIL: TV off" >> /tmp/crashes.log; fi
-else
-  if adb logcat -d | grep -q "Still watching: not allowed to turn the TV off"; then echo "SLEEP OK: no device admin here; playback stopped instead"
-  else echo "SLEEP FAIL: no fallback"; echo "SLEEP FAIL: fallback" >> /tmp/crashes.log; fi
-fi
+if adb logcat -d | grep -q "Still watching: turning the TV off" && [ "$asleep" = "mWakefulness=Asleep" ]; then echo "SLEEP OK: no answer turned the TV off"
+else echo "SLEEP FAIL: no answer didn't turn the TV off ($asleep)"; echo "SLEEP FAIL: TV off" >> /tmp/crashes.log; fi
 adb shell input keyevent KEYCODE_WAKEUP; sleep 3; shot 29b-stopped-woken-up
 key DPAD_CENTER; sleep 8; shot 29c-carried-on-next-episode
+adb shell settings delete secure enabled_accessibility_services
 logs still-watching 40
 # The server failing to answer: a plain-words message and Try again, which then works.
 flaky() { adb shell am force-stop tv.plexflix.app; launch --es demoToken "$1"; sleep 12; }

@@ -106,6 +106,10 @@ class MainActivity : ComponentActivity() {
                 }
                 if (intent.hasExtra("demoDvP7")) prefs.dvP7 = intent.getBooleanExtra("demoDvP7", true)
                 if (intent.hasExtra("demoDvFail")) prefs.testDvFail = intent.getBooleanExtra("demoDvFail", false)
+                // As if "Turn the TV off if no one answers" were selected in Settings.
+                if (intent.getBooleanExtra("demoAskTvPower", false)) {
+                    window.decorView.postDelayed({ tv.plexflix.app.player.TvPower.askToAllow(this) }, 4000)
+                }
                 if (intent.hasExtra("demoSubtitleFont")) prefs.subtitleFont = intent.getIntExtra("demoSubtitleFont", 0)
                 if (intent.hasExtra("demoColourBlind")) prefs.subtitleColourBlind = intent.getIntExtra("demoColourBlind", 0)
                 intent.getStringExtra("demoOpen")?.let { rk -> DetailActivity.details(this, rk) }
