@@ -2452,6 +2452,8 @@ class PlayerActivity : ComponentActivity() {
         if (app.prefs.tvOffWhenNoAnswer) {
             val off = TvPower.sleepNow(this)
             Log.i("SamFlix", if (off) "Still watching: turning the TV off" else "Still watching: not allowed to turn the TV off; the screen can sleep")
+            // It was needed and missing: ask again next time SamFlix opens.
+            if (!off) app.prefs.tvPowerAsked = false
         }
     }
 

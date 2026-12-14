@@ -124,6 +124,8 @@ class Prefs(ctx: Context) {
     /** Hours of episodes playing one after another, untouched, before asking "Are you still watching?" (1–4). */
     /** With no answer to "Are you still watching?", turn the TV off (not just stop). */
     var tvOffWhenNoAnswer: Boolean get() = flag("tvOffWhenNoAnswer", true); set(v) = put("tvOffWhenNoAnswer", v)
+    /** Asked for permission to turn the TV off (once after install, and again when it was needed but missing). */
+    var tvPowerAsked: Boolean get() = flag("tvPowerAsked", false); set(v) = put("tvPowerAsked", v)
     var stillWatchingHours: Int get() = number("stillWatchingHours", 2).coerceIn(1, 4); set(v) = put("stillWatchingHours", v.coerceIn(1, 4))
     /** 0 off, 1 show a Skip button, 2 skip automatically */
     var skipIntro: Int get() = number("skipIntro", 1); set(v) = put("skipIntro", v)

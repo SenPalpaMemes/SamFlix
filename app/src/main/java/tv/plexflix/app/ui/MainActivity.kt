@@ -55,6 +55,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -148,10 +150,35 @@ class MainActivity : ComponentActivity() {
         }
         setContent { Root() }
         UpdateFlow.announce(this)
+        askTvPowerWhenReady()
         // A newer build on GitHub? (Checked at most every 6 hours; tests ask for it.)
         val testCheck = BuildConfig.DEMO_HOOK && intent.getBooleanExtra("demoUpdateCheck", false)
         val testAuto = BuildConfig.DEMO_HOOK && intent.getBooleanExtra("demoUpdateAuto", false)
         if (testCheck || (!BuildConfig.DEMO_HOOK && (application as App).updater.checkDue)) UpdateFlow.check(this, manual = testCheck && !testAuto)
+    }
+
+    /**
+     * "Turn the TV off if no one answers" is on by default but needs the viewer's OK: asked once
+     * after install (as soon as a server is chosen, while SamFlix is on screen), and again after
+     * it was needed and missing. Not in automated tests unless they ask (demoAskTvPower).
+     */
+    private fun askTvPowerWhenReady() {
+        if (BuildConfig.DEMO_HOOK) return
+        val prefs = (application as App).prefs
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                while (true) {
+                    if (prefs.tvPowerAsked || !prefs.tvOffWhenNoAnswer || tv.plexflix.app.player.TvPower.allowed(this@MainActivity)) return@repeatOnLifecycle
+                    if (prefs.serverUri != null && tv.plexflix.app.player.TvPower.canAsk(this@MainActivity)) {
+                        kotlinx.coroutines.delay(3000) // let the home screen settle first
+                        prefs.tvPowerAsked = true
+                        tv.plexflix.app.player.TvPower.askToAllow(this@MainActivity)
+                        return@repeatOnLifecycle
+                    }
+                    kotlinx.coroutines.delay(2000)
+                }
+            }
+        }
     }
 
     companion object {
