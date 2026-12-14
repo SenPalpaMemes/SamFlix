@@ -168,11 +168,12 @@ fun BrowseScreen(
                 else Brush.horizontalGradient(0f to Palette.Bg, artStart to Palette.Bg, (artStart + 0.24f).coerceAtMost(1f) to Color.Transparent)
             )
         )
-        // Full-screen trailer: darken the side the text sits on. Over moving video this is
-        // a dark shade in both themes (as Netflix does); a pale wash would grey the picture.
+        // Full-screen trailer: darken the side the text sits on, only while the text is there.
+        // Once the description fades, the shade fades with it so the picture is evenly lit.
+        // Over moving video this is a dark shade in both themes; a pale wash would grey it.
         val shade = if (light) Color.Black else Palette.Bg
         Box(
-            Modifier.matchParentSize().alpha(expand).background(
+            Modifier.matchParentSize().alpha(expand * textAlpha).background(
                 Brush.horizontalGradient(
                     0f to shade.copy(alpha = 0.9f),
                     0.32f to shade.copy(alpha = 0.72f),
