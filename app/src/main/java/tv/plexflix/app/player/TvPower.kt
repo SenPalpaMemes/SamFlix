@@ -104,7 +104,9 @@ object TvPower {
 
     /** Shows Android's screen for allowing it (explaining first where that's a list to find SamFlix in). */
     fun askToAllow(activity: Activity) {
-        if (adminScreen(activity)) {
+        // Android 9 and later: the Accessibility route, which every TV box has. (The device admin
+        // screen is often a stub on TV boxes that opens nothing, so it's only for older ones.)
+        if (Build.VERSION.SDK_INT < 28 && adminScreen(activity)) {
             try {
                 activity.startActivity(adminIntent(activity))
                 return
