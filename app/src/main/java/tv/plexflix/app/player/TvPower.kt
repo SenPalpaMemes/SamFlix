@@ -140,6 +140,8 @@ object TvPower {
             }
             .setNegativeButton("Not now", null)
             .show()
+            // Start on "Open settings", not "Not now".
+            .getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.requestFocus()
     }
 
     /** Gives the device admin permission back (the setting turned off), so SamFlix uninstalls like any app. */
