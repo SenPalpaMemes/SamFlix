@@ -60,15 +60,21 @@ object TvPower {
             "This lets SamFlix turn the TV off when no one answers \"Are you still watching?\". It's the only thing it's used for.",
         )
 
-    /** Android's accessibility list: the full Android one first (some boxes hide it), then the box's own. */
-    private fun accessibilityIntent(ctx: Context): Intent? = listOf(
+    /**
+     * Where to switch the service on, best first: the Accessibility list (as the box advertises
+     * it, then Android's and Android TV's own screens, which some boxes don't advertise), and
+     * last the main Settings, for the viewer to find Accessibility in.
+     */
+    private fun accessibilityIntents(ctx: Context): List<Intent> = listOfNotNull(
+        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).takeIf { opens(ctx, it) },
         Intent().setClassName("com.android.settings", "com.android.settings.Settings\$AccessibilitySettingsActivity"),
-        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
-    ).firstOrNull { opens(ctx, it) }
+        Intent().setClassName("com.android.tv.settings", "com.android.tv.settings.accessibility.AccessibilityActivity"),
+        Intent(Settings.ACTION_SETTINGS),
+    ).map { it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
 
     /** There's really an activity for [intent] (Intent.resolveActivity trusts an explicit component blindly). */
     private fun opens(ctx: Context, intent: Intent): Boolean = try {
-        ctx.packageManager.queryIntentActivities(intent, 0).any { it.activityInfo?.exported == true || it.activityInfo?.packageName == ctx.packageName }
+        ctx.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
     } catch (e: Exception) {
         false
     }
@@ -76,7 +82,7 @@ object TvPower {
     private fun adminScreen(ctx: Context): Boolean =
         ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_DEVICE_ADMIN) && opens(ctx, adminIntent(ctx))
 
-    private fun accessibilityScreen(ctx: Context): Boolean = Build.VERSION.SDK_INT >= 28 && accessibilityIntent(ctx) != null
+    private fun accessibilityScreen(ctx: Context): Boolean = Build.VERSION.SDK_INT >= 28
 
     /** This box has a screen where the viewer can allow it. */
     fun canAsk(ctx: Context): Boolean = adminScreen(ctx) || accessibilityScreen(ctx)
@@ -106,8 +112,7 @@ object TvPower {
                 Log.w("SamFlix", "Device admin screen wouldn't open: $e")
             }
         }
-        val intent = if (Build.VERSION.SDK_INT >= 28) accessibilityIntent(activity) else null
-        if (intent == null) {
+        if (Build.VERSION.SDK_INT < 28) {
             AlertDialog.Builder(activity).setTitle("Not available on this TV box")
                 .setMessage("This TV box doesn't let apps turn it off. SamFlix will still stop playing, and the box sleeps on its own timer.")
                 .setPositiveButton("OK", null).show()
@@ -115,20 +120,24 @@ object TvPower {
         }
         AlertDialog.Builder(activity).setTitle("Let SamFlix turn the TV off")
             .setMessage(
-                "Android's Accessibility settings open next. Choose SamFlix in the list, turn it on and say OK.\n\n" +
+                "Android's settings open next. In Accessibility (on some TVs under Device Preferences), choose SamFlix, " +
+                    "turn it on and say OK.\n\n" +
                     "Android warns that this gives SamFlix control of the device. SamFlix only uses it to put the box to " +
                     "sleep when no one answers \"Are you still watching?\". It doesn't read the screen or what you press.",
             )
             .setPositiveButton("Open settings") { _, _ ->
-                try {
-                    activity.startActivity(intent)
-                } catch (e: Exception) {
-                    Log.w("SamFlix", "Accessibility settings wouldn't open: $e")
+                for (intent in accessibilityIntents(activity)) {
+                    try {
+                        activity.startActivity(intent)
+                        Log.i("SamFlix", "TV power: asking to allow it in ${intent.component?.flattenToShortString() ?: intent.action}")
+                        return@setPositiveButton
+                    } catch (e: Exception) {
+                        Log.i("SamFlix", "TV power: ${intent.component?.flattenToShortString() ?: intent.action} isn't here ($e)")
+                    }
                 }
             }
             .setNegativeButton("Not now", null)
             .show()
-        Log.i("SamFlix", "TV power: asking to allow it in ${intent.component ?: intent.action}")
     }
 
     /** Gives the device admin permission back (the setting turned off), so SamFlix uninstalls like any app. */

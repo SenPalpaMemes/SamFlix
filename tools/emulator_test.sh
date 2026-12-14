@@ -331,7 +331,8 @@ launch --ez demoAskTvPower true; sleep 7; shot 28x-tv-off-explained
 key DPAD_CENTER; sleep 4; shot 28y-tv-off-accessibility-list
 if top | grep -qiE "settings"; then echo "SLEEP OK: asking opened Android's settings ($(top))"
 else echo "SLEEP FAIL: asking didn't open Android's settings ($(top))"; echo "SLEEP FAIL: prompt" >> /tmp/crashes.log; fi
-adb logcat -d | grep "TV power: asking" | tail -1
+adb logcat -d | grep "TV power:" | tail -4
+echo "TV power: screens for accessibility here: $(adb shell pm query-activities --brief -a android.settings.ACCESSIBILITY_SETTINGS | tr '\n' ' ')"
 key BACK; sleep 1; key BACK
 adb shell am force-stop tv.plexflix.app
 launch --es demoPlay 1011 --el demoStillWatchingMs 10000 --el demoStillWatchingAnswerMs 15000
