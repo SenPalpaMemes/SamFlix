@@ -584,4 +584,4 @@ fun trailerTextAlpha(playing: Boolean): Float {
 
 /** When, into a playing trailer, the text over it fades, and how far. */
 const val TRAILER_TEXT_FADE_AFTER_MS = 6000L
-const val TRAILER_TEXT_DIM = 0.25f
+const val TRAILER_TEXT_DIM = 0.18f
