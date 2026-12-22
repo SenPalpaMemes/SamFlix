@@ -206,7 +206,13 @@ fun BrowseScreen(
                         val ink = lerp(Palette.Ink, Color.White, if (light) expand else 0f)
                         val dim = lerp(Palette.Dim, Color(0xFFE6E6E6), if (light) expand else 0f)
                         val shadow = if (expand > 0.05f) TextShadow else null
-                        T(item.displayTitle, size = 28.sp, color = ink, weight = FontWeight.Bold, maxLines = 1, lineHeight = 32.sp, shadow = shadow)
+                        // A long title shrinks to fit on one line (down to 20sp) rather than being cut off.
+                        var titleSize by remember(item.displayTitle) { mutableStateOf(28f) }
+                        T(
+                            item.displayTitle, size = titleSize.sp, color = ink, weight = FontWeight.Bold, maxLines = 1,
+                            lineHeight = 32.sp, shadow = shadow,
+                            onTextLayout = { if (it.hasVisualOverflow && titleSize > 20f) titleSize -= 1f },
+                        )
                         Spacer(Modifier.height(6.dp))
                         T(item.metaLine, size = 13.sp, color = dim, maxLines = 1, shadow = shadow)
                         Spacer(Modifier.height(8.dp))
