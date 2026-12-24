@@ -18,5 +18,4 @@
     <string name="manual_steps_body_tv">1. Press Home, then open Settings\n2. Go to Apps → Security &amp; restrictions → Unknown sources\n3. Turn on SamFlix\n4. Come back to SamFlix and choose Try again</string>
     <string name="manual_steps_body_fire">1. Press Home, then open Settings\n2. Go to My Fire TV → Developer options → Install unknown apps\n3. Turn on SamFlix\n4. Come back to SamFlix and choose Try again</string>
     <string name="manual_steps_picture">Where to find the setting</string>
-    <string name="tv_power_service_description">Lets SamFlix turn the TV off when no one answers \"Are you still watching?\". SamFlix doesn\'t read the screen or what you press.</string>
 </resources>

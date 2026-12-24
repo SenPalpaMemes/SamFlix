@@ -1,7 +1,6 @@
 package tv.plexflix.app.ui
 
 import tv.plexflix.app.player.SubtitleStyle
-import tv.plexflix.app.player.TvPower
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -137,29 +136,6 @@ fun SettingsScreen(onSignOut: () -> Unit, onSwitchServer: () -> Unit) {
             "Episodes playing one after another with no remote press. With no answer in 5 minutes, playback stops and the TV can sleep.",
             if (prefs.stillWatchingHours == 1) "1 hour" else "${prefs.stillWatchingHours} hours",
             change { prefs.stillWatchingHours = prefs.stillWatchingHours % 4 + 1 }),
-        SettingLine("Turn the TV off if no one answers",
-            when {
-                !prefs.tvOffWhenNoAnswer -> "Off: playback stops and the TV sleeps on its own timer."
-                TvPower.allowed(ctx) -> "After 5 minutes without an answer this box goes to sleep, and the TV turns off with it if HDMI-CEC is on."
-                TvPower.canAsk(ctx) -> "Needs your OK first: select this to allow it. Until then playback only stops."
-                else -> "This TV box doesn't let apps turn it off. Playback stops and it sleeps on its own timer."
-            },
-            when {
-                !prefs.tvOffWhenNoAnswer -> "Off"
-                TvPower.allowed(ctx) -> "On"
-                TvPower.canAsk(ctx) -> "Allow"
-                else -> "Not available"
-            },
-            change {
-                when {
-                    prefs.tvOffWhenNoAnswer && !TvPower.allowed(ctx) -> (ctx as? android.app.Activity)?.let { TvPower.askToAllow(it) }
-                    prefs.tvOffWhenNoAnswer -> { prefs.tvOffWhenNoAnswer = false; TvPower.giveBack(ctx) }
-                    else -> {
-                        prefs.tvOffWhenNoAnswer = true
-                        if (!TvPower.allowed(ctx)) (ctx as? android.app.Activity)?.let { TvPower.askToAllow(it) }
-                    }
-                }
-            }),
         SettingLine("Intros", "Uses the intro markers detected by the Plex server.",
             skipChoices[prefs.skipIntro.coerceIn(0, 2)], change { prefs.skipIntro = (prefs.skipIntro + 1) % 3 }),
         SettingLine("Credits", "Uses the credits markers detected by the Plex server.",
