@@ -465,13 +465,12 @@ private fun MainScreen(onSignOut: () -> Unit, onSwitchServer: () -> Unit) {
         )
         // Indie's Theme: a cherry-blossom branch reaching in over the right of the tab bar.
         if (Palette.Light) BlossomBranch(Modifier.align(Alignment.TopEnd).width(400.dp).height(NavHeight))
-        Row(
-            Modifier.fillMaxWidth().height(NavHeight).padding(horizontal = 24.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            T("SAMFLIX", Modifier.padding(end = 14.dp), size = 17.sp, color = Palette.Accent, weight = FontWeight.Black, maxLines = 1)
+        // The tabs sit centred on the screen; the name on the left and the clock on the right.
+        Box(Modifier.fillMaxWidth().height(NavHeight).padding(horizontal = 24.dp)) {
+            T("SAMFLIX", Modifier.align(Alignment.CenterStart), size = 17.sp, color = Palette.Accent, weight = FontWeight.Black, maxLines = 1)
             Row(
-                Modifier.weight(1f).onFocusChanged { navFocused = it.hasFocus }.horizontalScroll(rememberScrollState()),
+                Modifier.align(Alignment.Center).padding(horizontal = 110.dp)
+                    .onFocusChanged { navFocused = it.hasFocus }.horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -492,7 +491,7 @@ private fun MainScreen(onSignOut: () -> Unit, onSwitchServer: () -> Unit) {
                     }
                 }
             }
-            AnimatedVisibility(showClock, enter = fadeIn(tween(200)), exit = fadeOut(tween(150))) { Clock() }
+            AnimatedVisibility(showClock, Modifier.align(Alignment.CenterEnd), enter = fadeIn(tween(200)), exit = fadeOut(tween(150))) { Clock() }
         }
         }
         }
