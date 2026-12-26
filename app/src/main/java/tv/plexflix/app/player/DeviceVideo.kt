@@ -31,11 +31,29 @@ class DeviceVideo(context: Context) {
         null
     }
 
-    private val hdrTypes: IntArray = try {
-        @Suppress("DEPRECATION")
-        if (Build.VERSION.SDK_INT >= 24) display?.hdrCapabilities?.supportedHdrTypes ?: IntArray(0) else IntArray(0)
+    /**
+     * HDR types the TV takes, from every place Android reports them: the display's HDR
+     * capabilities and (Android 14+) each display mode. Some TVs report them in one place only,
+     * e.g. only on the 4K modes while the menus run at 1080p.
+     */
+    private val hdrTypes: IntArray = run {
+        val all = HashSet<Int>()
+        try {
+            @Suppress("DEPRECATION")
+            if (Build.VERSION.SDK_INT >= 24) display?.hdrCapabilities?.supportedHdrTypes?.forEach { all += it }
+        } catch (e: Exception) {
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 34) display?.supportedModes?.forEach { m -> m.supportedHdrTypes.forEach { all += it } }
+        } catch (e: Exception) {
+        }
+        all.toIntArray()
+    }
+
+    private val modeSizes: List<Int> = try {
+        if (Build.VERSION.SDK_INT >= 23) display?.supportedModes?.map { maxOf(it.physicalWidth, it.physicalHeight) }.orEmpty() else emptyList()
     } catch (e: Exception) {
-        IntArray(0)
+        emptyList()
     }
 
     private fun hasDecoder(mime: String) = decoders.any { info -> info.supportedTypes.any { it.equals(mime, true) } }
@@ -48,18 +66,24 @@ class DeviceVideo(context: Context) {
 
     private val hlg: Boolean = simulated?.hlg ?: (Build.VERSION.SDK_INT >= 24 && hdrTypes.contains(Display.HdrCapabilities.HDR_TYPE_HLG))
 
-    /** A 4K screen (it offers a 3840-wide mode) and a decoder for 4K 10-bit HEVC. */
+    /**
+     * A 4K screen and a decoder for 4K 10-bit HEVC. Many TVs with a built-in panel list only
+     * their 1080p menu mode, so the screen counts as 4K unless it's clearly not: every mode
+     * listed is below 4K and it reports no HDR at all (HDR TVs are 4K).
+     */
     val uhd: Boolean = simulated?.uhd ?: run {
-        val modes = try {
-            if (Build.VERSION.SDK_INT >= 23) display?.supportedModes?.map { maxOf(it.physicalWidth, it.physicalHeight) }.orEmpty() else emptyList()
-        } catch (e: Exception) {
-            emptyList()
-        }
-        // No mode list (old Android): go by the decoder alone, as before.
-        val screen4k = modes.isEmpty() || modes.any { it >= 3840 }
+        val screen4k = modeSizes.isEmpty() || modeSizes.any { it >= 3840 } || hdrTypes.isNotEmpty()
         val probe = PlexStream("", 0, "main 10", 1, "hevc", null, "", "", "", selected = true, frameRate = 24f,
             doviPresent = false, doviProfile = -1, doviBlCompat = -1, colorTrc = "", bitDepth = 10, width = 3840, height = 2160)
         screen4k && canDecode(probe, 2160)
+    }
+
+    init {
+        if (simulated == null) android.util.Log.i(
+            "SamFlix",
+            "TV: modes ${modeSizes.distinct()}, HDR types ${hdrTypes.sorted()}, 4K $uhd, HDR10 $hdr10, HLG $hlg, " +
+                "Dolby Vision $dolbyVision (decoder ${hasDecoder("video/dolby-vision")})",
+        )
     }
 
     /** A Dolby Vision decoder that takes Profile 8 (what Profile 7 is converted to). */
