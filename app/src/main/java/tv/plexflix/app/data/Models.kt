@@ -418,8 +418,15 @@ fun parseItem(o: JSONObject): PlexItem {
         chapters = o.optJSONArray("Chapter").mapObjects { it.optLong("startTimeOffset") }.filter { it > 0 }.sorted(),
         chapterNames = o.optJSONArray("Chapter").mapObjects { it.optLong("startTimeOffset") to it.str("tag") }
             .filter { it.second.isNotBlank() }.toMap(),
+        // The server's intro/credits markers (Plex Pass detects them); without them, the file's
+        // own chapters where they're named that way ("Intro", "Opening", "End Credits"...).
         markers = o.optJSONArray("Marker").mapObjects {
             PlexMarker(it.str("type"), it.optLong("startTimeOffset"), it.optLong("endTimeOffset"))
+        }.filter { it.type == "intro" || it.type == "credits" }.ifEmpty {
+            chapterMarkers(
+                o.optJSONArray("Chapter").mapObjects { Triple(it.optLong("startTimeOffset"), it.optLong("endTimeOffset"), it.str("tag")) },
+                o.optLong("duration"),
+            )
         },
         grandparentTitle = o.str("grandparentTitle"),
         parentTitle = o.str("parentTitle"),
@@ -523,4 +530,25 @@ fun chapterLabel(index: Int, name: String?): String {
     val n = name?.trim().orEmpty()
     val generic = n.isEmpty() || Regex("^(chapter|ch\\.?)\\s*0*${index + 1}$", RegexOption.IGNORE_CASE).matches(n)
     return if (generic) "Chapter ${index + 1}" else "Chapter ${index + 1}  ·  $n"
+}
+
+
+private val INTRO_CHAPTER = Regex("""^(intro|introduction|opening|opening credits|opening titles|title sequence|op|cold open intro|theme)( \d+)?$""", RegexOption.IGNORE_CASE)
+private val CREDITS_CHAPTER = Regex("""^(credits|end credits|ending|ending credits|closing credits|outro|ed|end titles)( \d+)?$""", RegexOption.IGNORE_CASE)
+
+/**
+ * Intro and credits markers from a file's named chapters (start ms, end ms or 0, name), for
+ * servers without Plex Pass, which don't detect them. Only chapters whose name says so count.
+ */
+fun chapterMarkers(chapters: List<Triple<Long, Long, String>>, durationMs: Long): List<PlexMarker> {
+    val sorted = chapters.sortedBy { it.first }
+    return sorted.mapIndexedNotNull { i, (start, end, name) ->
+        val type = when {
+            INTRO_CHAPTER.matches(name.trim()) -> "intro"
+            CREDITS_CHAPTER.matches(name.trim()) -> "credits"
+            else -> return@mapIndexedNotNull null
+        }
+        val stop = end.takeIf { it > start } ?: sorted.getOrNull(i + 1)?.first ?: durationMs
+        if (stop - start < 5_000) null else PlexMarker(type, start, stop)
+    }
 }
