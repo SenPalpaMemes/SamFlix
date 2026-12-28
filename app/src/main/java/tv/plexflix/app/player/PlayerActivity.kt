@@ -1467,21 +1467,11 @@ class PlayerActivity : ComponentActivity() {
                     }
                     return@launch
                 }
-                // A 4K conversion is 4K or nothing: if the server would scale it down (usually its
-                // "Limit remote stream bitrate" setting, or the upload speed it was given), the HD
-                // copy plays instead. With no HD copy, the smaller picture plays, labelled as it is.
+                // The server may send a 4K conversion smaller than asked (its own limits or the
+                // connection). That still plays, keeping chapters and the HDR picture; the badge
+                // shows the size really sent.
                 if (uhd != null && decision.below4k) {
-                    Log.w("SamFlix", "Server would send ${decision.videoHeight}p, not 4K (${decision.kbps} kbps): HD copy instead")
-                    val title = item
-                    val hd = title?.let { findHd(it) }
-                    if (title != null && hd != null) {
-                        app.plex.stopTranscode(streamSession)
-                        hdRedirect = "Playing the HD version: the Plex server limits this connection to " +
-                            (if (decision.kbps > 0) "about ${(decision.kbps + 500) / 1000} Mbps" else "less than 4K needs") + ", too little for 4K."
-                        val from = positionMs.coerceAtLeast(0)
-                        lifecycleScope.launch { load(hd.ratingKey, resume = false, startAtMs = from) }
-                        return@launch
-                    }
+                    Log.i("SamFlix", "Server is sending ${decision.videoHeight}p for the 4K request (${decision.kbps} kbps)")
                     shownHeight = decision.videoHeight
                 }
                 val mediaItem = MediaItem.Builder()
