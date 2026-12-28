@@ -553,25 +553,41 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
      * reading the start of it for up to three seconds. Returns 0 if it couldn't tell.
      */
     suspend fun probeKbps(partKey: String): Int = withContext(Dispatchers.IO) {
-        try {
-            val req = request(partUrl(partKey), token).header("Range", "bytes=0-").build()
-            http.newCall(req).execute().use { res ->
-                val input = res.body?.byteStream()
-                if (!res.isSuccessful || input == null) return@use 0
-                val buffer = ByteArray(64 * 1024)
-                var total = 0L
-                val start = System.nanoTime()
-                while (total < 16L * 1024 * 1024 && System.nanoTime() - start < 3_000_000_000L) {
-                    val n = input.read(buffer)
-                    if (n < 0) break
-                    total += n
+        // Timed from the first second of data on, not from the request: on high-latency links
+        // (satellite, e.g. Starlink) the connection set-up and TCP's slow start would otherwise
+        // make a fast connection look slow. Four connections at once, as players do, so one
+        // TCP stream's limit on a long link isn't taken for the connection's.
+        val warmupNs = 1_000_000_000L
+        val windowNs = 3_000_000_000L
+        val parts = (0 until 4).map { i ->
+            async {
+                try {
+                    val req = request(partUrl(partKey), token).header("Range", "bytes=${i * 64L * 1024 * 1024}-").build()
+                    http.newCall(req).execute().use { res ->
+                        val input = res.body?.byteStream()
+                        if (!res.isSuccessful || input == null) return@use 0L
+                        val buffer = ByteArray(64 * 1024)
+                        var first = 0L
+                        var counted = 0L
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            val now = System.nanoTime()
+                            if (first == 0L) first = now
+                            if (now - first >= warmupNs) counted += n
+                            if (now - first >= warmupNs + windowNs) break
+                        }
+                        counted
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    0L
                 }
-                val seconds = (System.nanoTime() - start).coerceAtLeast(1_000_000L) / 1e9
-                (total * 8 / 1000 / seconds).toInt()
             }
-        } catch (e: Exception) {
-            0
         }
+        val bytes = parts.awaitAll().sum()
+        (bytes * 8 / 1000 / (windowNs / 1e9)).toInt()
     }
 
     /**
