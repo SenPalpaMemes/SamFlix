@@ -223,6 +223,32 @@ class PlayerActivity : ComponentActivity() {
     private var firstFrameShown = false
     /** The Picture choice made for each title, by rating key. */
     private val pictureChoices by lazy { getSharedPreferences("picture_choice", MODE_PRIVATE) }
+    /** The copy of each film (4K or HD) played last on this device, with when. */
+    private val lastCopies by lazy { getSharedPreferences("last_copy", MODE_PRIVATE) }
+
+    /**
+     * Which copy of [title] to resume: the one played last on this device, unless another
+     * copy has been watched since (on another device, say, by the server's record).
+     */
+    private suspend fun lastCopy(title: PlexItem): String? {
+        val copies = try {
+            app.plex.editions(title).filter { it.editionTitle == title.editionTitle }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+        if (copies.size < 2) return null
+        val saved = lastCopies.getString("${title.guid}|${title.editionTitle}", null)?.split('|')
+        val savedKey = saved?.getOrNull(0)?.takeIf { k -> copies.any { it.ratingKey == k } }
+        val savedAt = saved?.getOrNull(1)?.toLongOrNull() ?: 0L
+        val newest = copies.filter { it.viewOffset > 0 }.maxByOrNull { it.lastViewedAt }
+        Log.i("SamFlix", "Copies: " + copies.joinToString { "${it.ratingKey} ${it.media.firstOrNull()?.videoResolution} at ${it.viewOffset / 1000}s seen ${it.lastViewedAt}" } + "; played here last: $savedKey")
+        return when {
+            savedKey != null && (newest == null || newest.ratingKey == savedKey || newest.lastViewedAt < savedAt + 5 * 60_000) -> savedKey
+            else -> newest?.ratingKey
+        }
+    }
     private var maxQuality = 0 // best quality allowed by settings (index into QUALITIES)
     private var quality = 0 // quality in use now; a higher index is a lower quality
 
@@ -432,7 +458,7 @@ class PlayerActivity : ComponentActivity() {
                 titleView.text = intent.getStringExtra(EXTRA_TITLE).orEmpty()
                 startPlayer(MediaItem.fromUri(url), 0)
             }
-            ratingKey != null -> lifecycleScope.launch { load(ratingKey, intent.getBooleanExtra(EXTRA_RESUME, true)) }
+            ratingKey != null -> lifecycleScope.launch { load(ratingKey, intent.getBooleanExtra(EXTRA_RESUME, true), pickCopy = true) }
             else -> finish()
         }
     }
@@ -1060,7 +1086,7 @@ class PlayerActivity : ComponentActivity() {
 
     // ------------------------------------------------------------ loading
 
-    private suspend fun load(ratingKey: String, resume: Boolean, startAtMs: Long = -1L) {
+    private suspend fun load(ratingKey: String, resume: Boolean, startAtMs: Long = -1L, pickCopy: Boolean = false) {
         resumeWanted = resume
         offline = false
         var problem: Exception? = null
@@ -1095,6 +1121,17 @@ class PlayerActivity : ComponentActivity() {
         val p = media?.parts?.firstOrNull()
         if (loaded == null || media == null || p == null) {
             return fail(problem?.let { tv.plexflix.app.data.friendlyError(it, "This title can't be played right now.") } ?: "This title can't be played right now.")
+        }
+        // Resuming a film with a 4K and an HD copy: carry on in the copy watched last.
+        if (pickCopy && resume && startAtMs < 0 && !offline && loaded.type == "movie" && loaded.guid.isNotEmpty()) {
+            val other = lastCopy(loaded)
+            if (other != null && other != loaded.ratingKey) {
+                Log.i("SamFlix", "Resuming in the copy watched last ($other) instead of $ratingKey")
+                return load(other, resume = true)
+            }
+        }
+        if (loaded.type == "movie" && loaded.guid.isNotEmpty()) {
+            lastCopies.edit().putString("${loaded.guid}|${loaded.editionTitle}", "${loaded.ratingKey}|${System.currentTimeMillis()}").apply()
         }
         item = loaded
         part = p
@@ -1852,9 +1889,17 @@ class PlayerActivity : ComponentActivity() {
         if (convertDv) Log.i("SamFlix", "Dolby Vision: Profile 7 will be converted to 8.1 on this device${if (forceFail) " (test: made to fail)" else ""}")
         val sources = DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http), DoviExtractorsFactory(session))
             .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(8))
-        // Buffer well ahead so short drops in the connection go unnoticed.
+        // Buffer well ahead so short drops in the connection go unnoticed. A 4K conversion
+        // runs close to the connection's limit and the server's conversion speed, so it waits
+        // for more before starting (and after a stall) rather than stuttering.
+        val heavy = uhdStream != null
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(30_000, if (app.lowRam) 60_000 else 120_000, 2_500, 5_000)
+            .setBufferDurationsMs(
+                if (heavy) 40_000 else 30_000,
+                if (app.lowRam) 60_000 else 120_000,
+                if (heavy) 10_000 else 2_500,
+                if (heavy) 20_000 else 5_000,
+            )
             .build()
 
         val p = ExoPlayer.Builder(this, renderers)
