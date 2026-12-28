@@ -109,8 +109,11 @@ fun BrowseScreen(
     val rows = hubs?.let { all ->
         all.filterNot { it.isOnDeck }.mapNotNull { h ->
             if (!h.isContinue) h
-            // One entry per film: a 4K and a 1080p copy of the same film share a guid.
-            else h.copy(items = h.items.filter { it.viewOffset > 0 }.distinctBy { it.guid.ifEmpty { it.ratingKey } })
+            // One entry per film: a 4K and a 1080p copy of the same film share a guid. The
+            // copy kept is the one watched last, so resuming carries on in that version.
+            else h.copy(items = h.items.filter { it.viewOffset > 0 }
+                .groupBy { it.guid.ifEmpty { it.ratingKey } }.values
+                .map { copies -> copies.maxByOrNull { it.lastViewedAt } ?: copies.first() })
                 .takeIf { it.items.isNotEmpty() || h.allPath.isNotEmpty() }
         }
     }

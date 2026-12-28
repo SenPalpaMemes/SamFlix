@@ -1195,11 +1195,11 @@ class PlayerActivity : ComponentActivity() {
             mustConvert = true
             triedConvert = true
             maxQuality = 0
-            convertReason = if (uhd.look == Look.SDR && fp.hdr) "this TV doesn't support HDR" else "connection too slow for the full 4K file"
+            convertReason = if (uhd.look == Look.SDR && fp.hdr) "this TV doesn't support HDR" else "4K compressed to suit your connection"
             Log.i("SamFlix", "4K converted by the server: HEVC ${uhd.look} at ${uhd.kbps}kbps ($convertReason)")
             notice(
                 if (uhd.look == Look.SDR && fp.hdr) "4K in SDR · this TV doesn't support HDR, so the server converts the picture"
-                else "Your connection can't carry the full 4K file · the server is compressing it" + if (uhd.look != Look.SDR) ", HDR kept" else "",
+                else "4K at ${uhd.kbps / 1000} Mbps · compressed by the server to suit your connection" + if (uhd.look != Look.SDR) ", HDR kept" else "",
                 always = true, ms = 9000,
             )
         } else {
@@ -1473,6 +1473,7 @@ class PlayerActivity : ComponentActivity() {
                 if (uhd != null && decision.below4k) {
                     Log.i("SamFlix", "Server is sending ${decision.videoHeight}p for the 4K request (${decision.kbps} kbps)")
                     shownHeight = decision.videoHeight
+                    convertReason = "the server is sending ${decision.videoHeight}p to suit your connection"
                 }
                 val mediaItem = MediaItem.Builder()
                     .setUri(app.plex.transcodeUrl(key, streamSession, q, mode, viewing, uhd))
@@ -2176,11 +2177,11 @@ class PlayerActivity : ComponentActivity() {
                         uhdStream = Plex.UhdStream(plan.look, PictureRules.transcode4kKbps(estimateKbps.toInt(), sourceKbps))
                         mustConvert = true
                         triedConvert = true
-                        convertReason = "connection too slow for the full 4K file"
+                        convertReason = "4K compressed to suit your connection"
                         updatePicture()
                         Log.i("SamFlix", "4K stalling: switching to a 4K conversion at ${uhdStream?.kbps}kbps")
                         notice(
-                            "Connection too slow for the full 4K file · the server is compressing it" + if (plan.look != Look.SDR) ", HDR kept" else "",
+                            "Buffering · switching to 4K at ${uhdStream!!.kbps / 1000} Mbps, compressed by the server" + if (plan.look != Look.SDR) ", HDR kept" else "",
                             always = true, ms = 9000,
                         )
                         restartAt(position, automatic = true)
