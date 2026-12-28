@@ -248,11 +248,11 @@ class PictureTest {
     @Test fun transcodeBitrate() {
         assertEquals(20_000, PictureRules.transcode4kKbps(30_000, 60_000))
         assertEquals(40_000, PictureRules.transcode4kKbps(80_000, 60_000))
-        assertEquals(10_000, PictureRules.transcode4kKbps(5_000, 60_000))
+        assertEquals(20_000, PictureRules.transcode4kKbps(5_000, 60_000))
         assertEquals(20_000, PictureRules.transcode4kKbps(0, 60_000))
-        assertEquals(10_000, PictureRules.transcode4kKbps(80_000, 12_000))
-        assertEquals(15_000, PictureRules.lower4kKbps(20_000))
-        assertEquals(10_000, PictureRules.lower4kKbps(10_000))
+        assertEquals(20_000, PictureRules.transcode4kKbps(80_000, 12_000))
+        assertEquals(20_000, PictureRules.lower4kKbps(30_000))
+        assertEquals(20_000, PictureRules.lower4kKbps(20_000))
     }
 
     /** Writes the exact requests for the real-server probe (tools/plex_transcode_probe.sh). */

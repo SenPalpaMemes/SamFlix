@@ -323,11 +323,17 @@ object PictureRules {
     }
 
     /** The next lower 4K conversion bitrate after [kbps] (the same when there's none lower). */
-    fun lower4kKbps(kbps: Int): Int = intArrayOf(30_000, 20_000, 15_000, 10_000).firstOrNull { it < kbps } ?: kbps
+    fun lower4kKbps(kbps: Int): Int = intArrayOf(30_000, MIN_4K_KBPS).firstOrNull { it < kbps } ?: kbps
 
-    /** The 4K conversion bitrate for a connection measured at [measuredKbps] (0 = unknown). */
+    /**
+     * The least a 4K conversion is asked for. Below about 20 Mbps Plex scales the picture down
+     * to 1080p, so asking for less gives HD, not 4K: then the HD copy is the better choice.
+     */
+    const val MIN_4K_KBPS = 20_000
+
+    /** The 4K conversion bitrate for a connection measured at [measuredKbps] (0 = unknown); never below [MIN_4K_KBPS]. */
     fun transcode4kKbps(measuredKbps: Int, sourceKbps: Int): Int {
-        val steps = intArrayOf(40_000, 30_000, 20_000, 15_000, 10_000)
+        val steps = intArrayOf(40_000, 30_000, MIN_4K_KBPS)
         val room = if (measuredKbps > 0) measuredKbps * 7 / 10 else 20_000
         val cap = if (sourceKbps > 0) sourceKbps else Int.MAX_VALUE
         return steps.firstOrNull { it <= room && it < cap } ?: steps.last()
