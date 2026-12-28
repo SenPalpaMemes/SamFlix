@@ -212,6 +212,8 @@ class PlayerActivity : ComponentActivity() {
     private var hdRedirect: String? = null
     private var hdReason = PictureRules.P5_TO_HD
     private var measuredKbps = 0
+    /** The height the server is really sending, when a 4K conversion was scaled down (0 otherwise). */
+    private var shownHeight = 0
     private val codecSelector = PictureCodecSelector()
     private val dolbyVisionDecoders by lazy { PictureCodecSelector.dolbyVisionDecoders() }
     /** This playback's Dolby Vision Profile 7 → 8.1 conversion (see [DoviSession]). */
@@ -943,7 +945,9 @@ class PlayerActivity : ComponentActivity() {
             pictureChoice?.decode == Decode.CONVERT_TO_81 && doviSession?.converting != true -> Look.HDR10.badge
             else -> pictureChoice?.look?.badge
         }?.ifEmpty { null }
-        val video = current.playerBadges().filter { it != "Atmos" && it != "7.1" && it != "5.1" } + listOfNotNull(hdr)
+        // A conversion scaled below 4K is labelled with the size really sent, not the file's.
+        val video = current.playerBadges().filter { it != "Atmos" && it != "7.1" && it != "5.1" }
+            .map { if (it == "4K" && shownHeight in 1..1599) "${shownHeight}p" else it } + listOfNotNull(hdr)
         val sound = ArrayList<String>()
         // Audio as a codec badge (EAC3, TrueHD+Atmos, AAC...) plus its channel layout.
         val plexAudio = part?.streams?.filter { it.streamType == 2 }
@@ -1130,6 +1134,7 @@ class PlayerActivity : ComponentActivity() {
         }
         picture = fp
         uhdStream = null
+        shownHeight = 0
         dvFailed = false
         measuredKbps = 0
         val redirected = hdRedirect
@@ -1461,6 +1466,23 @@ class PlayerActivity : ComponentActivity() {
                         )
                     }
                     return@launch
+                }
+                // A 4K conversion is 4K or nothing: if the server would scale it down (usually its
+                // "Limit remote stream bitrate" setting, or the upload speed it was given), the HD
+                // copy plays instead. With no HD copy, the smaller picture plays, labelled as it is.
+                if (uhd != null && decision.below4k) {
+                    Log.w("SamFlix", "Server would send ${decision.videoHeight}p, not 4K (${decision.kbps} kbps): HD copy instead")
+                    val title = item
+                    val hd = title?.let { findHd(it) }
+                    if (title != null && hd != null) {
+                        app.plex.stopTranscode(streamSession)
+                        hdRedirect = "Playing the HD version: the Plex server limits this connection to " +
+                            (if (decision.kbps > 0) "about ${(decision.kbps + 500) / 1000} Mbps" else "less than 4K needs") + ", too little for 4K."
+                        val from = positionMs.coerceAtLeast(0)
+                        lifecycleScope.launch { load(hd.ratingKey, resume = false, startAtMs = from) }
+                        return@launch
+                    }
+                    shownHeight = decision.videoHeight
                 }
                 val mediaItem = MediaItem.Builder()
                     .setUri(app.plex.transcodeUrl(key, streamSession, q, mode, viewing, uhd))

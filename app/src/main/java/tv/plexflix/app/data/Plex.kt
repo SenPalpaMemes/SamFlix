@@ -835,8 +835,16 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
      * send and what it does with the video ("transcode", "copy", or "ignore": no picture at
      * all, which is how a server that can't encode HEVC answers a request for HEVC only).
      */
-    data class Decision(val summary: String, val videoCodec: String, val videoDecision: String) {
+    data class Decision(
+        val summary: String, val videoCodec: String, val videoDecision: String,
+        /** The height of the picture the server will send (0 if not said). */
+        val videoHeight: Int = 0,
+        /** The bitrate it will send, kbps (0 if not said). */
+        val kbps: Int = 0,
+    ) {
         override fun toString() = summary
+        /** The server is sending less than 4K (e.g. its remote streaming limit made it scale down). */
+        val below4k: Boolean get() = videoHeight in 1..1599
         /** The server will send a real 4K HEVC picture (or hasn't said otherwise). */
         val hevcOk: Boolean get() = videoDecision != "ignore" && (videoCodec.isEmpty() || videoCodec == "hevc")
     }
@@ -876,6 +884,8 @@ class Plex(private val prefs: Prefs, private val appVersion: String) {
                 } ?: ""),
             stream?.str("codec").orEmpty().lowercase(),
             stream?.str("decision").orEmpty().lowercase(),
+            stream?.optInt("height") ?: 0,
+            mc.optJSONArray("Metadata")?.optJSONObject(0)?.optJSONArray("Media")?.optJSONObject(0)?.optInt("bitrate") ?: 0,
         )
     } catch (e: CancellationException) {
         throw e
