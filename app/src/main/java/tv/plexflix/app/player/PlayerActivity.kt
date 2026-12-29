@@ -223,6 +223,34 @@ class PlayerActivity : ComponentActivity() {
     private var firstFrameShown = false
     /** The Picture choice made for each title, by rating key. */
     private val pictureChoices by lazy { getSharedPreferences("picture_choice", MODE_PRIVATE) }
+    /** Volume levelling: one leveller for the activity, so a title's level carries across restarts. */
+    private val leveller = VolumeLeveller()
+    /** Each title's (and show's) measured loudness, so it starts at the right level next time. */
+    private val loudnessSaved by lazy { getSharedPreferences("loudness", MODE_PRIVATE) }
+    private var levelledKey: String? = null
+
+    private fun loudnessKeys(t: PlexItem): List<String> =
+        listOfNotNull(t.ratingKey, t.grandparentRatingKey.ifEmpty { null }?.let { "show:$it" })
+
+    /** Gets the leveller ready for [t]: from its own last level, else its show's. */
+    private fun levelFor(t: PlexItem) {
+        if (levelledKey == t.ratingKey) return
+        saveLoudness()
+        levelledKey = t.ratingKey
+        val start = loudnessKeys(t).firstNotNullOfOrNull { k -> loudnessSaved.getFloat(k, Float.NaN).takeIf { !it.isNaN() } }
+        Log.i("SamFlix", "Volume levelling: ${if (start != null) "starting from %.1f LUFS".format(start) else "measuring"} for ${t.title}")
+        leveller.startTitle(start?.toDouble())
+    }
+
+    private fun saveLoudness() {
+        val key = levelledKey ?: return
+        val lufs = leveller.loudness ?: return
+        Log.i("SamFlix", "Volume levelling: %.1f LUFS measured, %+.1f dB applied".format(lufs, leveller.gainDb))
+        val t = item?.takeIf { it.ratingKey == key }
+        val edit = loudnessSaved.edit().putFloat(key, lufs.toFloat())
+        t?.grandparentRatingKey?.ifEmpty { null }?.let { edit.putFloat("show:$it", lufs.toFloat()) }
+        edit.apply()
+    }
     /** The copy of each film (4K or HD) played last on this device, with when. */
     private val lastCopies by lazy { getSharedPreferences("last_copy", MODE_PRIVATE) }
 
@@ -1827,6 +1855,8 @@ class PlayerActivity : ComponentActivity() {
         // for audio the device can't handle. Decoder fallback lets a second decoder take
         // over if the first one fails (e.g. Dolby Vision -> its HDR10 base layer).
         val passthrough = app.prefs.passthrough
+        item?.let { levelFor(it) }
+        val levelling = VolumeLevellerProcessor(leveller, app.prefs.evenVolume)
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildVideoRenderers(
                 context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector, enableDecoderFallback: Boolean,
@@ -1845,12 +1875,20 @@ class PlayerActivity : ComponentActivity() {
             override fun buildAudioSink(
                 context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean,
             ): AudioSink? {
-                if (passthrough) return super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)
+                // Volume levelling works on decoded sound; passthrough sound goes past it untouched.
+                if (passthrough) {
+                    return DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                        .setAudioProcessors(arrayOf(levelling))
+                        .build()
+                }
                 // Passthrough off: report a PCM-only output so everything is decoded on the device.
                 @Suppress("DEPRECATION")
                 return DefaultAudioSink.Builder(context)
                     .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
                     .setEnableFloatOutput(enableFloatOutput)
+                    .setAudioProcessors(arrayOf(levelling))
                     .build()
             }
         }
@@ -2524,6 +2562,7 @@ class PlayerActivity : ComponentActivity() {
      */
     private fun report(state: String) {
         val current = item ?: return
+        saveLoudness()
         val position = player?.currentPosition ?: return
         val s = playSession
         val local = localFile != null

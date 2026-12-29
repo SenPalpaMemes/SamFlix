@@ -96,6 +96,8 @@ class Prefs(ctx: Context) {
 
     // Audio and subtitles
     var passthrough: Boolean get() = flag("passthrough", true); set(v) = put("passthrough", v)
+    /** Brings every title to the same overall loudness (sound decoded on this device). */
+    var evenVolume: Boolean get() = flag("evenVolume", true); set(v) = put("evenVolume", v)
     /** 0 small, 1 normal, 2 large, 3 extra large */
     var subtitleSize: Int get() = number("subtitleSize", 1); set(v) = put("subtitleSize", v)
     var subtitleBackground: Boolean get() = flag("subtitleBackground", false); set(v) = put("subtitleBackground", v)

@@ -90,6 +90,8 @@ fun SettingsScreen(onSignOut: () -> Unit, onSwitchServer: () -> Unit) {
         SettingLine("Audio"),
         SettingLine("Audio passthrough", "Send Dolby and DTS sound untouched to the TV or receiver. Off decodes it on this device.",
             onOff(prefs.passthrough), change { prefs.passthrough = !prefs.passthrough }),
+        SettingLine("Even out volume", "Brings every film and show to the same overall loudness. Sound sent untouched by passthrough keeps its own level; turn passthrough off to even that out too.",
+            onOff(prefs.evenVolume), change { prefs.evenVolume = !prefs.evenVolume }),
 
         SettingLine("Subtitles"),
         SettingLine("Show subtitles", subtitleModeHelp[prefs.subtitleMode.coerceIn(0, 3)],
