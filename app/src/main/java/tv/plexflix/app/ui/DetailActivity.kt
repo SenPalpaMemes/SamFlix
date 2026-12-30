@@ -927,6 +927,8 @@ private fun GridScreen(path: String, title: String) {
 
 /** How long the selection rests on a poster before its preview opens. */
 private const val PREVIEW_DELAY_MS = 1200L
+/** The expanded panel's trailer waits this much longer than elsewhere, so it doesn't start too soon while browsing. */
+private const val PANEL_TRAILER_EXTRA_MS = 2000L
 
 /**
  * The preview that opens between the rows of a grid: details on the left, the artwork and
@@ -947,6 +949,7 @@ private fun PreviewPanel(item: PlexItem?, trailerActive: Boolean, height: Dp, op
             Backdrop(
                 item, trailerActive && item?.type in setOf("movie", "show"),
                 Modifier.align(Alignment.CenterEnd).fillMaxHeight().aspectRatio(16f / 9f, matchHeightConstraintsFirst = true),
+                extraDelayMs = PANEL_TRAILER_EXTRA_MS,
                 onPlaying = { playing = it },
             )
             // The picture fades into the panel on its left, where the details sit.

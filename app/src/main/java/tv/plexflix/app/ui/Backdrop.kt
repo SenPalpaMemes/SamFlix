@@ -94,6 +94,8 @@ fun Backdrop(
     item: PlexItem?,
     trailerActive: Boolean,
     modifier: Modifier = Modifier,
+    /** Extra wait before the trailer starts (the expanded panels in grids). */
+    extraDelayMs: Long = 0L,
     onPlaying: (Boolean) -> Unit = {},
 ) {
     val app = app()
@@ -130,7 +132,7 @@ fun Backdrop(
             return@LaunchedEffect
         }
 
-        delay(TRAILER_DELAY_MS - TRAILER_PREBUFFER_MS)
+        delay(TRAILER_DELAY_MS - TRAILER_PREBUFFER_MS + extraDelayMs)
         val trailer = app.plex.trailerFor(item)
         Log.i("SamFlix", "Trailer for ${item.title}: ${if (trailer == null) "none found" else "found"}")
         if (trailer == null) return@LaunchedEffect
