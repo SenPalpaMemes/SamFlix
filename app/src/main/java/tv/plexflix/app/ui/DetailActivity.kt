@@ -926,7 +926,7 @@ private fun GridScreen(path: String, title: String) {
 }
 
 /** How long the selection rests on a poster before its preview opens. */
-private const val PREVIEW_DELAY_MS = 2000L
+private const val PREVIEW_DELAY_MS = 2500L
 /** The expanded panel's trailer waits this much longer than elsewhere, so it doesn't start too soon while browsing. */
 private const val PANEL_TRAILER_EXTRA_MS = 2000L
 
