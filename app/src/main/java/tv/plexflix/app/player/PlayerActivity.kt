@@ -1292,8 +1292,25 @@ class PlayerActivity : ComponentActivity() {
         }
         quality = maxQuality
 
-        if (app.prefs.matchFrameRate && video != null && video.frameRate > 0f && matchRefreshRate(video.frameRate)) {
-            delay(1800) // let the TV finish switching modes before the picture starts
+        if (app.prefs.matchFrameRate && video != null && video.frameRate > 0f) {
+            val wanted = matchRefreshRate(video.frameRate)
+            if (wanted != null) {
+                delay(1800) // let the TV finish switching modes before the picture starts
+                val now = currentDisplay()?.mode
+                if (now != null && now.modeId != wanted.modeId && abs(now.refreshRate - wanted.refreshRate) > 0.01f) {
+                    Log.i("SamFlix", "Refresh rate: asked for ${wanted.refreshRate} Hz, still at ${now.refreshRate} Hz")
+                    fireFrameRateTip()
+                } else {
+                    Log.i("SamFlix", "Refresh rate: now ${now?.refreshRate} Hz for ${video.frameRate} fps")
+                }
+            } else {
+                // No better mode on offer: on Fire TV that's usually its setting being off.
+                val rate = currentDisplay()?.mode?.refreshRate ?: 0f
+                val ratio = rate / video.frameRate
+                if (rate > 0f && abs(ratio - ratio.roundToInt()) > 0.01f) fireFrameRateTip()
+            }
+        } else if (video != null) {
+            Log.i("SamFlix", "Refresh rate: not matched (setting ${app.prefs.matchFrameRate}, video ${video.frameRate} fps)")
         }
         // Resuming within the last moments of a title just restarts it.
         val startMs = when {
@@ -1302,6 +1319,18 @@ class PlayerActivity : ComponentActivity() {
             else -> 0L
         }
         start(startMs)
+    }
+
+    /** Fire TV only changes refresh rate when its own setting allows it (off by default): say how, a few times. */
+    private fun fireFrameRateTip() {
+        if (!Build.MANUFACTURER.equals("Amazon", true)) return
+        val shown = pictureChoices.getInt("fireRateTip", 0)
+        if (shown >= 3) return
+        pictureChoices.edit().putInt("fireRateTip", shown + 1).apply()
+        notice(
+            "For smoother panning, turn on Match Original Frame Rate in Fire TV Settings → Display & Sounds → Display (with Video Resolution on Auto)",
+            always = true, ms = 12000,
+        )
     }
 
     /** The best non-4K copy of [title] on the server, if any. */
@@ -2639,10 +2668,10 @@ class PlayerActivity : ComponentActivity() {
 
     /**
      * Switches the TV to the refresh rate that best fits the video's frame rate (e.g.
-     * 23.976 Hz for films), keeping the current resolution. Returns true if it changed.
+     * 23.976 Hz for films), keeping the current resolution. Returns the mode asked for, if any.
      */
-    private fun matchRefreshRate(fps: Float): Boolean {
-        val display = currentDisplay() ?: return false
+    private fun matchRefreshRate(fps: Float): Display.Mode? {
+        val display = currentDisplay() ?: return null
         val current = display.mode
         fun mismatch(rate: Float): Float {
             val ratio = rate / fps
@@ -2652,10 +2681,13 @@ class PlayerActivity : ComponentActivity() {
         val best = display.supportedModes
             .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
             .minWithOrNull(compareBy<Display.Mode>({ mismatch(it.refreshRate) }, { it.refreshRate }))
-            ?: return false
-        if (best.modeId == current.modeId || mismatch(best.refreshRate) > mismatch(current.refreshRate) - 0.0005f) return false
+            ?: return null
+        Log.i("SamFlix", "Refresh rate: video ${fps} fps, TV at ${current.refreshRate} Hz, offers " +
+            display.supportedModes.filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+                .joinToString { "%.3f".format(it.refreshRate) })
+        if (best.modeId == current.modeId || mismatch(best.refreshRate) > mismatch(current.refreshRate) - 0.0005f) return null
         window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
-        return true
+        return best
     }
 
     // ------------------------------------------------------------ chapters
