@@ -93,6 +93,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import tv.plexflix.app.App
 import tv.plexflix.app.R
 import tv.plexflix.app.data.Download
@@ -625,6 +627,7 @@ class PlayerActivity : ComponentActivity() {
     private fun switchEpisode(to: PlexItem) {
         Log.i("SamFlix", "Episode button: ${to.episodeLabel} ${to.title}")
         report("stopped")
+        player?.pause() // the one being left doesn't carry on while the next loads
         lastInteraction = SystemClock.elapsedRealtime()
         playerView.hideController()
         lifecycleScope.launch { load(to.ratingKey, resume = true) }
@@ -2594,12 +2597,25 @@ class PlayerActivity : ComponentActivity() {
         saveLoudness()
         val position = player?.currentPosition ?: return
         val s = playSession
+        // Once a title's been reported stopped, nothing more is said about it: a late
+        // "playing" would bring its session back in Plex beside the next one.
+        synchronized(endedSessions) {
+            if (s in endedSessions) return
+            if (state == "stopped") {
+                endedSessions.add(s)
+                if (endedSessions.size > 50) endedSessions.remove(endedSessions.first())
+            }
+        }
         val local = localFile != null
         // Reports are still tried after a slow start from saved details (the server may well
         // be there); only when the viewer chose "Watch downloads" is it known to be away.
         val noServer = app.offline
         app.scope.launch {
-            val told = !noServer && app.plex.timeline(current.ratingKey, state, position, current.duration, s, local)
+            // One at a time, in order, across players: a report still on its way can't land
+            // after a later "stopped".
+            val told = !noServer && reportLock.withLock {
+                withTimeoutOrNull(10_000) { app.plex.timeline(current.ratingKey, state, position, current.duration, s, local) } ?: false
+            }
             if (!local) return@launch
             app.offlineProgress.record(current.ratingKey, position, current.duration, synced = told)
             if (!told) Log.i("SamFlix", "Progress kept on this device for later: ${current.title} at ${position / 1000} s ($state)")
@@ -2899,6 +2915,10 @@ class PlayerActivity : ComponentActivity() {
     }
 
     companion object {
+        /** Progress reports go to Plex one at a time, in the order they were made. */
+        private val reportLock = Mutex()
+        /** Playback sessions already reported stopped. */
+        private val endedSessions = LinkedHashSet<String>()
         private const val SIDECAR = "plex-sub-"
         private const val SKIP_COUNTDOWN_MS = 5000L
         /** Audio this device plays without trouble, best first (Dolby can be passed through). */
